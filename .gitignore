@@ -1,0 +1,9 @@
+*.build
+*.o
+o/*.o
+*.rlib
+*.rmeta
+*.d
+**/*.rs.bk
+target/
+node_modules/
