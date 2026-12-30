@@ -1,10 +1,11 @@
 //! Serves the PairDrop website, whose frontend is Rust compiled to
-//! WebAssembly (crates/web). The HTML shell and stylesheet are generated
-//! here in Rust; the .wasm and its wasm-bindgen glue are read from the
-//! dist directory (PAIRDROP_WEB_DIST, default crates/web/dist), produced
-//! by building crates/web for wasm32 and running wasm-bindgen.
+//! WebAssembly (crates/web). The HTML shell and stylesheet are the
+//! authored files in crates/web (index.html, style.css), embedded here
+//! at compile time; the .wasm and its wasm-bindgen glue are read from
+//! the dist directory (PAIRDROP_WEB_DIST, default crates/web/dist),
+//! produced by building crates/web for wasm32 and running wasm-bindgen
+//! (its build.rs also copies index.html/style.css into dist for Tauri).
 
-use crate::web_css::CSS;
 use axum::{
     http::{header, StatusCode},
     response::{Html, IntoResponse},
@@ -17,25 +18,15 @@ fn dist_dir() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("crates/web/dist"))
 }
 
-pub fn index_html() -> String {
-    let mut s = String::from(
-        "<!doctype html><html lang=\"en\" data-theme=\"light\"><head>\
-         <meta charset=\"utf-8\">\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
-         <meta name=\"description\" content=\"PairDrop sends files directly between nearby devices, with nothing stored on a server.\">\
-         <title>PairDrop: send files to nearby devices</title><style>",
-    );
-    s.push_str(CSS);
-    s.push_str(
-        "</style></head><body>\
-         <script type=\"module\">import init from \"/pairdrop_web.js\";init(\"/pairdrop_web.wasm\");</script>\
-         </body></html>",
-    );
-    s
+const INDEX_HTML: &str = include_str!("../../web/index.html");
+const STYLE_CSS: &str = include_str!("../../web/style.css");
+
+pub async fn index() -> Html<&'static str> {
+    Html(INDEX_HTML)
 }
 
-pub async fn index() -> Html<String> {
-    Html(index_html())
+pub async fn style() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/css")], STYLE_CSS)
 }
 
 async fn serve_dist_file(name: &str, content_type: &str) -> impl IntoResponse {

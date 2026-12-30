@@ -150,7 +150,6 @@ async fn ws_handler(
 }
 
 mod web;
-mod web_css;
 
 #[tokio::main]
 async fn main() {
@@ -162,6 +161,7 @@ async fn main() {
     };
     let app = Router::new()
         .route("/", get(web::index))
+        .route("/style.css", get(web::style))
         .route("/pairdrop_web.js", get(web::wasm_js))
         .route("/pairdrop_web.wasm", get(web::wasm_bin))
         .route("/healthz", get(|| async { "ok" }))

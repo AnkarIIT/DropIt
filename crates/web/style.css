@@ -1,8 +1,4 @@
-//! Stylesheet for the PairDrop web UI, embedded by the signalling server.
-//! Generated into Rust at build time by the server (see web.rs); the
-//! authored source is this constant in the Rust tree, not a .css file.
-
-pub const CSS: &str = r#"/* Hallmark · checked: 2026-12-31 · genre: playful (inferred) · scope: app
+/* Hallmark · checked: 2026-12-31 · genre: playful (inferred) · scope: app
  * floor: 0 FAIL · fixed: 7a 19 30a 33 34 39a 40 48 62 63 67, reflex 12 24b 26b 39b · structural: app scope
  * Hallmark · answered F5 · circular chrome buttons are the reference navigation affordance, icons set in currentColor
  * Hallmark · dismissed 29 · sheet scrim blur sits over the live radar modal layer, the surface behind it stays solid
@@ -342,4 +338,3 @@ html.js .sheet-backdrop.hidden .sheet { transform: translateY(102%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
 }
-"#;
