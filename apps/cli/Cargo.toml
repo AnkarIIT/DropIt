@@ -1,0 +1,13 @@
+[package]
+name = "pairdrop-cli"
+description = "PairDrop native CLI (LAN send/receive)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pairdrop"
+path = "src/main.rs"
+
+[dependencies]
+pairdrop-core = { path = "../../crates/core" }
