@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "pairdrop",
+  "version": "0.1.0",
+  "identifier": "app.pairdrop.desktop",
+  "build": {
+    "frontendDist": "../../web",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "python3 -m http.server 5173 --directory ../../web",
+    "beforeBuildCommand": ""
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PairDrop",
+        "width": 720,
+        "height": 860,
+        "resizable": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": []
+  }
+}
