@@ -8,23 +8,27 @@ pub mod transfer;
 
 pub use transfer::{recv_stream, send_stream, TransferError, TransferReport};
 
-/// Generate a short room code (e.g. for pairdrop web pairing).
-/// Phase 1 seeds from time+pid; replace with an OS RNG before public deploy.
+/// Generate a short room code (e.g. for pairdrop web pairing) from the
+/// operating system CSPRNG. Every symbol is drawn without modulo bias.
 pub fn room_code() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
     const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    let mut seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| (d.as_nanos() as u64) ^ ((std::process::id() as u64) << 17))
-        .unwrap_or(0x2545_F491_4F6C_DD1D);
-    let mut code = String::new();
-    for _ in 0..6 {
-        // xorshift64*
-        seed ^= seed >> 12;
-        seed ^= seed << 25;
-        seed ^= seed >> 27;
-        let v = seed.wrapping_mul(0x2545_F491_4F6C_DD1D);
-        code.push(ALPHABET[(v >> 59) as usize % ALPHABET.len()] as char);
+    // 31*8 = 248 is the largest multiple of the alphabet size that fits in
+    // a byte; rejecting the top 8 byte values keeps every symbol uniform.
+    const UNBIASED_LIMIT: u8 = 248;
+    let mut buf = [0u8; 32];
+    let mut pos = buf.len(); // forces a refill on first use
+    let mut code = String::with_capacity(6);
+    while code.len() < 6 {
+        if pos == buf.len() {
+            getrandom::getrandom(&mut buf).expect("OS CSPRNG unavailable");
+            pos = 0;
+        }
+        let b = buf[pos];
+        pos += 1;
+        if b >= UNBIASED_LIMIT {
+            continue;
+        }
+        code.push(ALPHABET[(b % ALPHABET.len() as u8) as usize] as char);
     }
     code
 }
@@ -88,5 +92,17 @@ mod tests {
         let code = room_code();
         assert_eq!(code.len(), 6);
         assert!(code.chars().all(|c| c.is_ascii_alphanumeric()));
+    }
+
+    #[test]
+    fn room_codes_drawn_from_os_rng_are_effectively_unique() {
+        use std::collections::HashSet;
+        let codes: HashSet<String> = (0..2000).map(|_| room_code()).collect();
+        // 31^6 ≈ 8.9e8 space; 2000 draws should essentially never collide.
+        assert!(
+            codes.len() >= 1995,
+            "unexpected room-code collisions: {}",
+            2000 - codes.len()
+        );
     }
 }

@@ -62,13 +62,9 @@ pub struct TransferReport {
 }
 
 pub fn random_transfer_id() -> u32 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    let mixed = nanos ^ ((std::process::id() as u64) << 32) ^ 0x9E37_79B9_7F4A_7C15;
-    (mixed ^ (mixed >> 32)) as u32
+    let mut buf = [0u8; 4];
+    getrandom::getrandom(&mut buf).expect("OS CSPRNG unavailable");
+    u32::from_ne_bytes(buf)
 }
 
 pub fn write_frame<W: Write>(
@@ -218,7 +214,8 @@ pub fn recv_stream<S: Read + Write>(
     let mut writer: Option<File> = None;
     let mut hasher = blake3::Hasher::new();
     let mut report = TransferReport::default();
-    let mut failed = false;
+    let mut failed_files: Vec<String> = Vec::new();
+    let mut current: Option<(usize, PathBuf)> = None;
 
     loop {
         let (frame, payload) = read_frame(stream)?;
@@ -235,6 +232,7 @@ pub fn recv_stream<S: Read + Write>(
                 }
                 writer = Some(File::create(&dest)?);
                 hasher = blake3::Hasher::new();
+                current = Some((start.index, dest));
                 let _ = start.size;
             }
             F_CHUNK => {
@@ -246,8 +244,26 @@ pub fn recv_stream<S: Read + Write>(
             F_FILE_END => {
                 let end: FileEnd = serde_json::from_slice(&payload)?;
                 let digest = hasher.finalize().to_hex().to_string();
-                if digest != end.blake3 {
-                    failed = true;
+                let (index, dest) =
+                    current.take().ok_or_else(|| err("FILE_END before FILE_START"))?;
+                // The stream's verdict must match both what the sender claimed
+                // in this frame AND what the manifest promised; either
+                // disagreement is corruption or tampering.
+                let manifest_hash = manifest
+                    .files
+                    .get(index)
+                    .map(|e| e.blake3.as_str())
+                    .unwrap_or_default();
+                if digest != end.blake3 || digest != manifest_hash {
+                    failed_files.push(
+                        manifest
+                            .files
+                            .get(index)
+                            .map(|e| e.path.clone())
+                            .unwrap_or_else(|| format!("index {index}")),
+                    );
+                    // A file that failed verification must never land on disk.
+                    let _ = std::fs::remove_file(&dest);
                 } else {
                     report.files += 1;
                 }
@@ -258,10 +274,14 @@ pub fn recv_stream<S: Read + Write>(
         }
     }
 
-    let verdict: &[u8] = if failed { b"FAIL" } else { b"OK" };
+    let verdict: &[u8] = if failed_files.is_empty() { b"OK" } else { b"FAIL" };
     write_frame(stream, F_RESPONSE, transfer_id, u32::MAX, verdict)?;
-    if failed {
-        return Err(err("hash verification failed for at least one file"));
+    if !failed_files.is_empty() {
+        return Err(err(format!(
+            "hash verification failed for {} file(s): {}",
+            failed_files.len(),
+            failed_files.join(", ")
+        )));
     }
     Ok(report)
 }
@@ -319,5 +339,80 @@ mod tests {
         );
         assert_eq!(std::fs::read(dst.join("src/empty.bin")).unwrap(), b"");
         assert_eq!(std::fs::read(dst.join("src/sub/dir/big.bin")).unwrap(), big);
+    }
+
+    #[test]
+    fn receiver_rejects_data_contradicting_the_manifest() {
+        let root = tempdir("adversarial");
+        let dst = root.join("dst");
+        std::fs::create_dir_all(&dst).unwrap();
+
+        let real_hash = blake3::hash(b"trustworthy bytes").to_hex().to_string();
+        let claimed = real_hash.clone();
+        let manifest = Manifest {
+            id: "adversarial".into(),
+            files: vec![FileEntry {
+                path: "f.txt".into(),
+                size: 15,
+                blake3: real_hash,
+            }],
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let tid = 7;
+            write_frame(
+                &mut stream,
+                F_MANIFEST,
+                tid,
+                0,
+                serde_json::to_string(&manifest).unwrap().as_bytes(),
+            )
+            .unwrap();
+            let (hdr, payload) = read_frame(&mut stream).unwrap();
+            assert_eq!(hdr.typ, F_RESPONSE);
+            assert_eq!(payload, b"ACCEPT");
+            write_frame(
+                &mut stream,
+                F_FILE_START,
+                tid,
+                1,
+                serde_json::to_string(&FileStart {
+                    index: 0,
+                    name: "f.txt".into(),
+                    size: 15,
+                })
+                .unwrap()
+                .as_bytes(),
+            )
+            .unwrap();
+            write_frame(&mut stream, F_CHUNK, tid, 2, b"corrupted bytes").unwrap();
+            write_frame(
+                &mut stream,
+                F_FILE_END,
+                tid,
+                3,
+                serde_json::to_string(&FileEnd { index: 0, blake3: claimed })
+                    .unwrap()
+                    .as_bytes(),
+            )
+            .unwrap();
+            write_frame(&mut stream, F_END, tid, 4, b"").unwrap();
+            let (hdr, payload) = read_frame(&mut stream).unwrap();
+            assert_eq!(hdr.typ, F_RESPONSE);
+            assert_eq!(payload, b"FAIL");
+        });
+
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let result = recv_stream(&mut stream, &dst, &|_| true);
+        server.join().unwrap();
+        let msg = result.unwrap_err().to_string();
+        assert!(msg.contains("f.txt"), "error should name the file: {msg}");
+        assert!(
+            !dst.join("f.txt").exists(),
+            "corrupt file was kept on disk"
+        );
     }
 }
