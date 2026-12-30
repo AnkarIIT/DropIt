@@ -2,8 +2,8 @@
 
 //! PairDrop Tauri shell.
 //!
-//! The window loads the same static UI as the website (apps/web), keeping
-//! desktop, Android and browser behaviour identical. Native file transfer
+//! The window loads the same Rust-WASM UI as the website (crates/web/dist),
+//! keeping desktop, Android and browser behaviour identical. Native transfer
 //! runs in pairdrop-core (Rust + C framing + Assembly CRC); the LAN TCP
 //! transport is exposed here behind a single `recv_once` command as the
 //! Phase 2 starting point.

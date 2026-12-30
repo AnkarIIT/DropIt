@@ -1,0 +1,30 @@
+[package]
+name = "pairdrop-web"
+description = "PairDrop website frontend in Rust, compiled to WebAssembly (no authored JavaScript)"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "Element", "HtmlElement", "HtmlInputElement",
+    "HtmlAnchorElement", "HtmlButtonElement", "KeyboardEvent", "CssStyleDeclaration",
+    "DomTokenList", "Text", "RtcConfiguration", "RtcDataChannelType",
+    "Node", "Event", "EventTarget", "MessageEvent", "DragEvent", "DataTransfer",
+    "File", "FileList", "Blob", "Url", "Navigator", "Storage", "Location",
+    "MediaQueryList", "WebSocket", "RtcPeerConnection", "RtcDataChannel",
+    "RtcDataChannelEvent",
+    "RtcSessionDescription", "RtcSessionDescriptionInit", "RtcIceCandidate",
+    "RtcIceCandidateInit", "RtcPeerConnectionIceEvent",
+    "RtcDataChannelState", "RtcSdpType",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

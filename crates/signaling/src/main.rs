@@ -10,7 +10,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         State,
     },
-    response::{Html, IntoResponse},
+    response::IntoResponse,
     routing::get,
     Router,
 };
@@ -149,17 +149,8 @@ async fn ws_handler(
     ws.on_upgrade(|socket| handle_socket(socket, state))
 }
 
-const INDEX_HTML: &str = include_str!("../../../apps/web/index.html");
-const APP_JS: &str = include_str!("../../../apps/web/app.js");
-const STYLE_CSS: &str = include_str!("../../../apps/web/style.css");
-
-async fn app_js() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "application/javascript")], APP_JS)
-}
-
-async fn style_css() -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, "text/css")], STYLE_CSS)
-}
+mod web;
+mod web_css;
 
 #[tokio::main]
 async fn main() {
@@ -170,9 +161,9 @@ async fn main() {
         counter: Arc::new(AtomicU64::new(1)),
     };
     let app = Router::new()
-        .route("/", get(|| async { Html(INDEX_HTML) }))
-        .route("/app.js", get(app_js))
-        .route("/style.css", get(style_css))
+        .route("/", get(web::index))
+        .route("/pairdrop_web.js", get(web::wasm_js))
+        .route("/pairdrop_web.wasm", get(web::wasm_bin))
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws_handler))
         .with_state(state);

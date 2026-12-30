@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/core", "crates/signaling", "apps/cli"]
-exclude = ["apps/tauri"]
+exclude = ["apps/tauri", "crates/web"]
 
 [workspace.package]
 edition = "2021"

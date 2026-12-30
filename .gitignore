@@ -7,3 +7,5 @@ o/*.o
 **/*.rs.bk
 target/
 node_modules/
+crates/web/dist/
+crates/web/target/

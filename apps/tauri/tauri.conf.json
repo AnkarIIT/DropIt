@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "identifier": "app.pairdrop.desktop",
   "build": {
-    "frontendDist": "../../web",
+    "frontendDist": "../../crates/web/dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "python3 -m http.server 5173 --directory ../../web",
-    "beforeBuildCommand": ""
+    "beforeDevCommand": "cargo build --manifest-path ../../crates/web/Cargo.toml --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../../crates/web/dist --out-name pairdrop_web ../../crates/web/target/wasm32-unknown-unknown/debug/pairdrop_web.wasm && python3 -m http.server 5173 --directory ../../crates/web/dist",
+    "beforeBuildCommand": "cargo build --release --manifest-path ../../crates/web/Cargo.toml --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../../crates/web/dist --out-name pairdrop_web ../../crates/web/target/wasm32-unknown-unknown/release/pairdrop_web.wasm"
   },
   "app": {
     "windows": [
