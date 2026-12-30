@@ -110,7 +110,10 @@ button:disabled { opacity: .45; background: var(--bg-elev); color: var(--text-di
   width: min(430px, 100%);
   min-height: min(880px, 100dvh);
   background: var(--bg);
-  padding: var(--space-4) var(--space-5) var(--space-8);
+  padding: calc(var(--space-4) + env(safe-area-inset-top, 0px))
+           calc(var(--space-5) + env(safe-area-inset-right, 0px))
+           calc(var(--space-8) + env(safe-area-inset-bottom, 0px))
+           calc(var(--space-5) + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -334,6 +337,24 @@ html.js .sheet-backdrop.hidden .sheet { transform: translateY(102%); }
 /* ---------- entrances ---------- */
 .fade-up { animation: fadeUp .8s var(--spring) backwards; animation-delay: var(--d, 0s); }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+
+/* ---------- responsive: scale the phone column to the window ----------
+ * Small screens keep the compact phone layout. Wider windows (tablet,
+ * desktop, maximized) grow the column and the radar so nothing looks
+ * stranded in empty background. */
+@media (min-width: 700px) {
+  .phone { width: min(720px, 100%); min-height: 100dvh; border-radius: 0; box-shadow: none; }
+  .radar { width: min(540px, 92vw, 54dvh); }
+  .greeting { font-size: 32px; }
+}
+@media (min-width: 1100px) {
+  .phone { width: min(800px, 100%); }
+  .radar { width: min(600px, 92vw, 58dvh); }
+}
+@media (max-width: 360px) {
+  .phone { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .greeting { font-size: 24px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
