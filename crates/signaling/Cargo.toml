@@ -1,0 +1,20 @@
+[package]
+name = "pairdrop-signaling"
+description = "PairDrop signalling server: rooms, presence and SDP/ICE relay only — never stores files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pairdrop-signaling"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.24"
