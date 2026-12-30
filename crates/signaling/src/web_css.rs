@@ -140,7 +140,7 @@ button:disabled { opacity: .45; background: var(--bg-elev); color: var(--text-di
 .theme-group { display: flex; gap: var(--space-2); }
 
 .greeting { font-size: 27px; font-weight: 600; letter-spacing: -.02em; margin: var(--space-3) 0 var(--space-1); align-self: flex-start; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
-.subtitle { margin: 0 0 var(--space-1); align-self: flex-start; color: var(--text-dim); font-size: 13.5px; }
+.subtitle { margin: 0 0 var(--space-1); align-self: flex-start; color: var(--text-dim); font-size: 14px; }
 .subtitle.error { color: var(--danger); }
 h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
 
@@ -233,7 +233,7 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
 .selected-info:hover { background: var(--bg-elev); }
 .selected-info:active { transform: scale(.96); }
 .selected-info strong { font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; }
-.selected-info span { font-size: 12.5px; color: var(--text-dim); }
+.selected-info span { font-size: 13px; color: var(--text-dim); }
 
 .invite-row {
   width: 100%; background: var(--bg-elev); border-radius: 16px;
@@ -241,7 +241,7 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
   animation: fadeUp .45s var(--spring) backwards;
 }
 .invite-row[hidden] { display: none; }
-.invite-row p { margin: 0; font-size: 13.5px; color: var(--text-dim); }
+.invite-row p { margin: 0; font-size: 14px; color: var(--text-dim); }
 .invite-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .invite-actions a { color: var(--link); font-size: 13px; font-weight: 600; white-space: nowrap; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .invite-actions .ghost-btn { padding: var(--space-2) var(--space-4); min-height: 40px; }
@@ -252,7 +252,7 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
 .searchbar input {
   width: 100%; min-width: 0; color: var(--text); font: inherit; font-size: 14.5px;
   background: var(--search-bg); border: 1.5px solid var(--field-edge); border-radius: 999px;
-  padding: var(--space-3) 56px var(--space-3) 44px;
+  padding: var(--space-3) 100px var(--space-3) 44px;
   transition: background var(--dur-slow) var(--spring), color var(--dur-slow) var(--spring);
 }
 .searchbar input::placeholder { color: var(--text-dim); }
@@ -265,9 +265,9 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
 .search-go:hover { transform: translateY(-50%) scale(1.1); }
 .search-go:active { transform: translateY(-50%) scale(.9); }
 
-.drop-hint { font-size: 12.5px; color: var(--text-dim); margin: var(--space-3) 0 0; text-align: center; }
+.drop-hint { font-size: 13px; color: var(--text-dim); margin: var(--space-3) 0 0; text-align: center; }
 .drop-hint .linklike { color: var(--link); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.file-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; width: 100%; font-size: 13.5px; }
+.file-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; width: 100%; font-size: 14px; }
 .file-list li { padding: var(--space-2) var(--space-3); border-radius: 12px; background: var(--bg-elev); margin-top: var(--space-2); animation: fadeUp .45s var(--spring) backwards; word-break: break-all; }
 .file-list a { color: var(--link); text-decoration: none; font-weight: 600; }
 
@@ -286,7 +286,7 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
   backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
   opacity: 1; transition: opacity var(--dur-short) var(--spring);
 }
-.sheet-backdrop.hidden { opacity: 0; pointer-events: none; }
+html.js .sheet-backdrop.hidden { opacity: 0; pointer-events: none; }
 .sheet {
   background: var(--bg); color: var(--text);
   border-radius: 34px 34px 0 0; padding: var(--space-2) var(--space-6) var(--space-7);
@@ -294,10 +294,10 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
   transform: translateY(0); transition: transform var(--dur-slow) var(--spring), background var(--dur-slow) var(--spring);
   box-shadow: var(--shadow-sheet);
 }
-.sheet-backdrop.hidden .sheet { transform: translateY(102%); }
+html.js .sheet-backdrop.hidden .sheet { transform: translateY(102%); }
 .sheet-handle { width: 40px; height: 5px; border-radius: 3px; margin: var(--space-1) auto var(--space-1); background-color: color-mix(in srgb, var(--text) 22%, transparent); }
 .sheet h2 { margin: 0; font-size: 23px; letter-spacing: -.02em; }
-.sheet-sub { margin: 0; color: var(--text-dim); font-size: 13.5px; line-height: 1.45; }
+.sheet-sub { margin: 0; color: var(--text-dim); font-size: 14px; line-height: 1.45; }
 .sheet label { display: grid; gap: var(--space-2); font-size: 13px; font-weight: 600; }
 .sheet input {
   font: inherit; font-size: 15px; padding: var(--space-3) var(--space-4); border-radius: 14px; width: 100%;
@@ -318,7 +318,22 @@ h2 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
 .share-link { margin: 0; font-size: 12px; color: var(--text-dim); word-break: break-all; }
 .share-link:empty { display: none; }
 .share-link a { color: var(--link); }
-.status { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+.status { margin: 0; font-size: 13px; color: var(--text-dim); }
+
+/* ---------- receive prompt / cancel / search clear ---------- */
+.cancel-transfer { margin-top: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-4); }
+.cancel-transfer[hidden] { display: none; }
+.search-clear {
+  position: absolute; right: 52px; top: 50%; transform: translateY(-50%);
+  width: 32px; height: 32px; border: 0; border-radius: 50%; cursor: pointer;
+  background: transparent; color: var(--text-dim); display: grid; place-items: center;
+  transition: transform var(--dur-short) var(--spring), color var(--dur-short) ease;
+}
+.search-clear:hover { color: var(--text); transform: translateY(-50%) scale(1.1); }
+.search-clear[hidden] { display: none; }
+.receive-list { max-height: 38dvh; overflow-y: auto; margin-top: 0; }
+.receive-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.receive-btn { min-height: 48px; }
 
 /* ---------- entrances ---------- */
 .fade-up { animation: fadeUp .8s var(--spring) backwards; animation-delay: var(--d, 0s); }

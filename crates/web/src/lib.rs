@@ -49,6 +49,7 @@ const TEMPLATE: &str = r###"
     <strong id="centerName">You</strong>
     <span id="centerHint">Join a room to see devices</span>
   </button>
+  <button id="cancelBtn" type="button" class="ghost-btn cancel-transfer" hidden>Cancel transfer</button>
   <div class="invite-row" id="inviteRow" hidden>
     <p>No devices nearby yet. Anyone with this link joins your room.</p>
     <div class="invite-actions">
@@ -59,6 +60,9 @@ const TEMPLATE: &str = r###"
   <div class="searchbar fade-up" style="--d:.32s">
     <svg aria-hidden="true" focusable="false" class="search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
     <input id="searchInput" type="text" placeholder="Search for friend" autocomplete="off" aria-label="Search for a friend" />
+    <button id="searchClearBtn" type="button" class="search-clear" aria-label="Clear search" title="Clear" hidden>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
     <button id="searchBtn" class="search-go" aria-label="Share with first matching device" title="Share">
       <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
     </button>
@@ -98,8 +102,8 @@ const SLOTS: [(f64, f64, u32); 10] = [
     (-128.0, 0.30, 46),
     (118.0, 0.30, 44),
     (58.0, 0.475, 52),
-    (-168.0, 0.25, 40),
-    (88.0, 0.25, 42),
+    (-168.0, 0.25, 44),
+    (88.0, 0.25, 44),
     (-28.0, 0.49, 48),
     (198.0, 0.49, 50),
 ];
@@ -139,6 +143,8 @@ struct App {
     pending: RefCell<HashMap<String, Rc<RefCell<Option<bool>>>>>,
     incoming: RefCell<HashMap<String, Rc<RefCell<RecvState>>>>,
     transferring: RefCell<bool>,
+    pending_offer: RefCell<Option<(String, String)>>,
+    cancel_requested: RefCell<bool>,
     drag_depth: RefCell<i32>,
     peer_els: RefCell<HashMap<String, Element>>,
 }
@@ -261,13 +267,15 @@ fn bind(app: &Rc<App>, id: &str, event: &str, f: impl Fn(&Rc<App>, &Event) + 'st
     cb.forget();
 }
 
-fn apply_theme(app: &Rc<App>, theme: &str) {
+fn apply_theme(app: &Rc<App>, theme: &str, persist: bool) {
     if let Some(root) = app.document.document_element() {
         let _ = root.set_attribute("data-theme", theme);
     }
     let _ = app.el("themeLight").class_list().toggle_with_force("active", theme == "light");
     let _ = app.el("themeDark").class_list().toggle_with_force("active", theme == "dark");
-    storage_set("pairdrop-theme", theme);
+    if persist {
+        storage_set("pairdrop-theme", theme);
+    }
 }
 
 fn refresh_identity(app: &Rc<App>) {
@@ -435,6 +443,7 @@ fn on_peer_tap(app: &Rc<App>, peer_id: &str) {
 fn set_progress(app: &Rc<App>, fraction: Option<f64>, label: Option<&str>) {
     match fraction {
         None => {
+            let _ = app.el("cancelBtn").set_attribute("hidden", "");
             let _ = app.el("radar").class_list().remove_1("transferring");
             let _ = app.style("progressRing").set_property("--p", "0");
             *app.transferring.borrow_mut() = false;
@@ -444,6 +453,7 @@ fn set_progress(app: &Rc<App>, fraction: Option<f64>, label: Option<&str>) {
             }
         }
         Some(f) => {
+            let _ = app.el("cancelBtn").remove_attribute("hidden");
             *app.transferring.borrow_mut() = true;
             let _ = app.el("radar").class_list().add_1("transferring");
             let _ = app.style("progressRing").set_property("--p", &f.clamp(0.0, 1.0).to_string());
@@ -509,8 +519,11 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
     }
     {
         let a = app.clone();
+        let pc2 = pc.clone();
         let cb = Closure::wrap(Box::new(move |_ev: Event| {
-            a.set_status("Peer connection failed (NAT?).");
+            if pc2.connection_state() == RtcPeerConnectionState::Failed {
+                a.set_status("Peer connection failed (NAT?).");
+            }
         }) as Box<dyn FnMut(Event)>);
         pc.set_onconnectionstatechange(Some(cb.as_ref().unchecked_ref()));
         cb.forget();
@@ -526,10 +539,8 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
             if let Some(pc) = pc {
                 if let Ok(offer) = call(pc.as_ref(), "createOffer", &[]) {
                     if let Ok(offer) = await_js(offer).await {
-                        if let Ok(init) = offer.dyn_into::<RtcSessionDescriptionInit>() {
-                            let _ = await_js(call(pc.as_ref(), "setLocalDescription", &[init.into()]).unwrap_or(JsValue::NULL)).await;
-                            send_signal(&a, &pid, json!({ "kind": "offer", "sdp": local_sdp(&pc) }));
-                        }
+                        let _ = await_js(call(pc.as_ref(), "setLocalDescription", &[offer]).unwrap_or(JsValue::NULL)).await;
+                        send_signal(&a, &pid, json!({ "kind": "offer", "sdp": local_sdp(&pc) }));
                     }
                 }
             }
@@ -633,7 +644,10 @@ async fn send_files(app: &Rc<App>) {
         .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
         .unwrap_or_else(|| peer_id.clone());
     let files: Vec<File> = app.selected_files.borrow().clone();
+    *app.transferring.borrow_mut() = true;
+    set_progress(app, Some(0.0), Some(&format!("Connecting to {peer_name}…")));
     let run = async {
+        *app.cancel_requested.borrow_mut() = false;
         let dc = open_channel(app, &peer_id).await?;
         let id = random_id();
         let meta: Vec<Value> = files
@@ -650,6 +664,10 @@ async fn send_files(app: &Rc<App>) {
             if let Some(v) = *slot.borrow() {
                 break v;
             }
+            if *app.cancel_requested.borrow() {
+                dc_send_str(&dc, &json!({ "t": "cancel", "id": id }).to_string());
+                break false;
+            }
             if waited > 600 {
                 break false;
             }
@@ -657,6 +675,9 @@ async fn send_files(app: &Rc<App>) {
             let _ = sleep_ms(50).await;
         };
         app.pending.borrow_mut().remove(&id);
+        if *app.cancel_requested.borrow() {
+            return Err("Cancelled by you".into());
+        }
         if !accepted {
             return Err(format!("{peer_name} rejected the transfer."));
         }
@@ -667,6 +688,10 @@ async fn send_files(app: &Rc<App>) {
             let size = file.size() as u64;
             let mut off: u64 = 0;
             while off < size {
+                if *app.cancel_requested.borrow() {
+                    dc_send_str(&dc, &json!({ "t": "cancel", "id": id }).to_string());
+                    return Err("Cancelled by you".into());
+                }
                 let end = (off + CHUNK as u64).min(size);
                 let blob: Blob = file.clone().unchecked_into();
                 let slice = blob.slice_with_f64_and_f64(off as f64, end as f64).map_err(|e| format!("{e:?}"))?;
@@ -721,6 +746,151 @@ fn receive_progress(state: &RecvState) -> f64 {
     if total == 0 { 0.0 } else { got as f64 / total as f64 }
 }
 
+fn format_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{n} B")
+    } else if v.fract() == 0.0 {
+        format!("{v:.0} {}", UNITS[i])
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+fn peer_display(app: &Rc<App>, peer_id: &str) -> String {
+    app.peers
+        .borrow()
+        .get(peer_id)
+        .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
+        .unwrap_or_else(|| peer_id.to_string())
+}
+
+fn build_receive_sheet(app: &Rc<App>) {
+    if app.document.get_element_by_id("receiveBackdrop").is_some() {
+        return;
+    }
+    let doc = &app.document;
+    let backdrop = doc.create_element("div").unwrap();
+    let _ = backdrop.set_attribute("class", "sheet-backdrop");
+    let _ = backdrop.set_attribute("id", "receiveBackdrop");
+    let _ = backdrop.set_attribute("role", "dialog");
+    let _ = backdrop.set_attribute("aria-modal", "true");
+    let _ = backdrop.set_attribute("aria-labelledby", "receiveTitle");
+    let sheet = doc.create_element("div").unwrap();
+    let _ = sheet.set_attribute("class", "sheet");
+    let handle = doc.create_element("div").unwrap();
+    let _ = handle.set_attribute("class", "sheet-handle");
+    let title = doc.create_element("h2").unwrap();
+    let _ = title.set_attribute("id", "receiveTitle");
+    title.set_text_content(Some("Receive files?"));
+    let from = doc.create_element("p").unwrap();
+    let _ = from.set_attribute("class", "sheet-sub");
+    let _ = from.set_attribute("id", "receiveFrom");
+    let list = doc.create_element("ul").unwrap();
+    let _ = list.set_attribute("class", "file-list receive-list");
+    let _ = list.set_attribute("id", "receiveFiles");
+    let actions = doc.create_element("div").unwrap();
+    let _ = actions.set_attribute("class", "receive-actions");
+    for (id, label, cls, accept) in [
+        ("declineBtn", "Decline", "ghost-btn receive-btn", false),
+        ("acceptBtn", "Accept", "primary-btn receive-btn", true),
+    ] {
+        let btn = doc.create_element("button").unwrap();
+        let _ = btn.set_attribute("type", "button");
+        let _ = btn.set_attribute("id", id);
+        let _ = btn.set_attribute("class", cls);
+        btn.set_text_content(Some(label));
+        let a = app.clone();
+        let cb = Closure::wrap(Box::new(move |_e: &Event| respond_to_offer(&a, accept)) as Box<dyn FnMut(&Event)>);
+        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref()).ok();
+        cb.forget();
+        actions.append_child(&btn).ok();
+    }
+    sheet.append_child(&handle).ok();
+    sheet.append_child(&title).ok();
+    sheet.append_child(&from).ok();
+    sheet.append_child(&list).ok();
+    sheet.append_child(&actions).ok();
+    backdrop.append_child(&sheet).ok();
+    app.el("phone").append_child(&backdrop).ok();
+}
+
+fn show_receive_prompt(app: &Rc<App>, peer_id: &str, files: &[RecvFile]) {
+    build_receive_sheet(app);
+    let display = peer_display(app, peer_id);
+    let total: u64 = files.iter().map(|f| f.size as u64).sum();
+    app.set_text(
+        "receiveFrom",
+        &format!(
+            "{} wants to share {} file{} ({}) with you.",
+            display,
+            files.len(),
+            if files.len() == 1 { "" } else { "s" },
+            format_bytes(total)
+        ),
+    );
+    let list = app.el("receiveFiles");
+    list.set_text_content(Some(""));
+    for f in files {
+        if let Ok(li) = app.document.create_element("li") {
+            li.set_text_content(Some(&format!("{} ({})", f.name, format_bytes(f.size as u64))));
+            list.append_child(&li).ok();
+        }
+    }
+    app.el("acceptBtn").unchecked_into::<HtmlButtonElement>().focus().ok();
+}
+
+fn hide_receive_prompt(app: &Rc<App>) {
+    if let Some(el) = app.document.get_element_by_id("receiveBackdrop") {
+        el.remove();
+    }
+}
+
+fn respond_to_offer(app: &Rc<App>, accept: bool) {
+    let Some((peer_id, id)) = app.pending_offer.borrow_mut().take() else { return };
+    hide_receive_prompt(app);
+    if let Some(dc) = app.channels.borrow().get(&peer_id) {
+        let t = if accept { "accept" } else { "reject" };
+        dc_send_str(dc, &json!({ "t": t, "id": id }).to_string());
+    }
+    if accept {
+        let display = peer_display(app, &peer_id);
+        set_progress(app, Some(0.0), Some(&format!("Receiving from {display}…")));
+    } else {
+        app.incoming.borrow_mut().remove(&format!("{peer_id}:{id}"));
+        set_progress(app, None, Some("Declined incoming files"));
+    }
+}
+
+fn share_first_match(app: &Rc<App>) {
+    let list = others(app);
+    let q = app.input_value("searchInput").trim().to_lowercase();
+    let m = list.iter().find(|p| p.name.to_lowercase().contains(&q)).or_else(|| list.first());
+    if let Some(peer) = m {
+        on_peer_tap(app, &peer.id.clone());
+    } else if app.ws.borrow().is_none() {
+        connect(app);
+    } else {
+        app.set_text("subtitle", "No devices nearby yet. Share the room link above.");
+        let _ = app.el("subtitle").class_list().remove_1("error");
+    }
+}
+
+fn update_search_clear(app: &Rc<App>) {
+    let btn = app.el("searchClearBtn");
+    if app.input_value("searchInput").is_empty() {
+        let _ = btn.set_attribute("hidden", "");
+    } else {
+        let _ = btn.remove_attribute("hidden");
+    }
+}
+
 fn on_binary(app: &Rc<App>, peer_id: &str, bytes: &[u8]) {
     let found = app
         .incoming
@@ -772,17 +942,17 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
                 })
                 .unwrap_or_default();
             let state = Rc::new(RefCell::new(RecvState { peer_id: peer_id.to_string(), index: -1, files }));
-            app.incoming.borrow_mut().insert(format!("{peer_id}:{id}"), state);
-            let display = app
-                .peers
-                .borrow()
-                .get(peer_id)
-                .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
-                .unwrap_or_else(|| peer_id.to_string());
-            set_progress(app, Some(0.0), Some(&format!("Receiving from {display}…")));
-            if let Some(dc) = app.channels.borrow().get(peer_id) {
-                dc_send_str(dc, &json!({ "t": "accept", "id": id }).to_string());
+            app.incoming.borrow_mut().insert(format!("{peer_id}:{id}"), state.clone());
+            if app.pending_offer.borrow().is_some() {
+                // One sheet at a time: decline extras while a prompt is open.
+                if let Some(dc) = app.channels.borrow().get(peer_id) {
+                    dc_send_str(dc, &json!({ "t": "reject", "id": id }).to_string());
+                }
+                app.incoming.borrow_mut().remove(&format!("{peer_id}:{id}"));
+                return;
             }
+            *app.pending_offer.borrow_mut() = Some((peer_id.to_string(), id.clone()));
+            show_receive_prompt(app, peer_id, &state.borrow().files);
         }
         "accept" | "reject" => {
             if let Some(slot) = app.pending.borrow().get(&id) {
@@ -800,8 +970,22 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
                 finish_file(app, &snapshot);
             }
         }
+        "cancel" => {
+            app.incoming.borrow_mut().remove(&format!("{peer_id}:{id}"));
+            let mine = matches!(app.pending_offer.borrow().as_ref(), Some((p, i)) if p == peer_id && i == &id);
+            if mine {
+                app.pending_offer.borrow_mut().take();
+                hide_receive_prompt(app);
+            }
+            set_progress(app, None, Some("Transfer cancelled"));
+        }
         "done" => {
             app.incoming.borrow_mut().remove(&format!("{peer_id}:{id}"));
+            let mine = matches!(app.pending_offer.borrow().as_ref(), Some((p, i)) if p == peer_id && i == &id);
+            if mine {
+                app.pending_offer.borrow_mut().take();
+                hide_receive_prompt(app);
+            }
             set_progress(app, None, Some("Received, tap a device to share"));
         }
         _ => {}
@@ -844,10 +1028,8 @@ fn on_signal_message(app: &Rc<App>, msg: &Value) {
                 let _ = await_js(call(pc.as_ref(), "setRemoteDescription", &[desc_init(&sdp, "offer").into()]).unwrap_or(JsValue::NULL)).await;
                 if let Ok(ans) = call(pc.as_ref(), "createAnswer", &[]) {
                     if let Ok(ans) = await_js(ans).await {
-                        if let Ok(init) = ans.dyn_into::<RtcSessionDescriptionInit>() {
-                            let _ = await_js(call(pc.as_ref(), "setLocalDescription", &[init.into()]).unwrap_or(JsValue::NULL)).await;
-                            send_signal(&a, &from, json!({ "kind": "answer", "sdp": local_sdp(&pc) }));
-                        }
+                        let _ = await_js(call(pc.as_ref(), "setLocalDescription", &[ans]).unwrap_or(JsValue::NULL)).await;
+                        send_signal(&a, &from, json!({ "kind": "answer", "sdp": local_sdp(&pc) }));
                     }
                 }
             });
@@ -1016,6 +1198,9 @@ fn room_from_hash() -> Option<String> {
 pub fn start() {
     let window = window();
     let document = window.document().expect("document");
+    if let Some(root) = document.document_element() {
+        let _ = root.class_list().add_1("js");
+    }
     document.body().expect("body").set_inner_html(TEMPLATE);
 
     let app = Rc::new(App {
@@ -1033,6 +1218,8 @@ pub fn start() {
         pending: RefCell::new(HashMap::new()),
         incoming: RefCell::new(HashMap::new()),
         transferring: RefCell::new(false),
+        pending_offer: RefCell::new(None),
+        cancel_requested: RefCell::new(false),
         drag_depth: RefCell::new(0),
         peer_els: RefCell::new(HashMap::new()),
     });
@@ -1041,20 +1228,44 @@ pub fn start() {
     *app.my_name.borrow_mut() = saved_name.clone();
     app.set_input_value("setupName", &saved_name);
 
-    let initial_theme = storage_get("pairdrop-theme").unwrap_or_else(|| {
-        let dark = app
-            .window
+    let system_dark = |app: &Rc<App>| {
+        app.window
             .match_media("(prefers-color-scheme: dark)")
             .ok()
             .flatten()
             .map(|m| m.matches())
-            .unwrap_or(false);
-        if dark { "dark".into() } else { "light".into() }
+            .unwrap_or(false)
+    };
+    let user_chose_theme = storage_get("pairdrop-theme").is_some();
+    let initial_theme = storage_get("pairdrop-theme").unwrap_or_else(|| {
+        if system_dark(&app) { "dark".into() } else { "light".into() }
     });
-    apply_theme(&app, &initial_theme);
+    apply_theme(&app, &initial_theme, false);
+    if !user_chose_theme {
+        // Follow the system appearance live until the user picks manually
+        // (HIG dark-mode: avoid an app-specific appearance setting winning
+        // over the system choice).
+        if let Ok(Some(mql)) = app.window.match_media("(prefers-color-scheme: dark)") {
+            let a = app.clone();
+            let cb = Closure::wrap(Box::new(move |_e: &Event| {
+                if storage_get("pairdrop-theme").is_none() {
+                    let dark = a
+                        .window
+                        .match_media("(prefers-color-scheme: dark)")
+                        .ok()
+                        .flatten()
+                        .map(|m| m.matches())
+                        .unwrap_or(false);
+                    apply_theme(&a, if dark { "dark" } else { "light" }, false);
+                }
+            }) as Box<dyn FnMut(&Event)>);
+            let _ = mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
+            cb.forget();
+        }
+    }
 
-    bind(&app, "themeLight", "click", |a, _| apply_theme(a, "light"));
-    bind(&app, "themeDark", "click", |a, _| apply_theme(a, "dark"));
+    bind(&app, "themeLight", "click", |a, _| apply_theme(a, "light", true));
+    bind(&app, "themeDark", "click", |a, _| apply_theme(a, "dark", true));
     bind(&app, "joinBtn", "click", |a, _| connect(a));
     bind(&app, "genRoomBtn", "click", |a, _| a.set_input_value("setupRoom", &random_room()));
     bind(&app, "setupRoom", "keydown", |a, e| {
@@ -1083,6 +1294,9 @@ pub fn start() {
         for (_, el) in a.peer_els.borrow_mut().drain().collect::<Vec<_>>() {
             el.remove();
         }
+        *a.pending_offer.borrow_mut() = None;
+        hide_receive_prompt(a);
+        *a.cancel_requested.borrow_mut() = false;
         a.set_text("subtitle", "With whom to share?");
         let _ = a.el("subtitle").class_list().remove_1("error");
         a.set_status("Not connected");
@@ -1109,19 +1323,53 @@ pub fn start() {
             spawn_local(async move { send_files(&aa).await });
         }
     });
-    bind(&app, "searchInput", "input", |a, _| render_peers(a));
-    bind(&app, "searchBtn", "click", |a, _| {
-        let list = others(a);
-        let q = a.input_value("searchInput").trim().to_lowercase();
-        let m = list.iter().find(|p| p.name.to_lowercase().contains(&q)).or_else(|| list.first());
-        if let Some(peer) = m {
-            on_peer_tap(a, &peer.id.clone());
-        } else if a.ws.borrow().is_none() {
-            connect(a);
-        } else {
-            a.set_text("subtitle", "No devices nearby yet. Share the room link above.");
-            let _ = a.el("subtitle").class_list().remove_1("error");
+    bind(&app, "searchInput", "input", |a, _| {
+        update_search_clear(a);
+        render_peers(a);
+    });
+    bind(&app, "searchBtn", "click", |a, _| share_first_match(a));
+    bind(&app, "searchInput", "keydown", |a, e| {
+        let ev: KeyboardEvent = e.clone().unchecked_into();
+        match ev.key().as_str() {
+            "Enter" => share_first_match(a),
+            "Escape" => {
+                a.set_input_value("searchInput", "");
+                update_search_clear(a);
+                render_peers(a);
+                a.el("searchInput").unchecked_into::<HtmlInputElement>().blur().ok();
+            }
+            _ => {}
         }
+    });
+    bind(&app, "searchClearBtn", "click", |a, _| {
+        a.set_input_value("searchInput", "");
+        update_search_clear(a);
+        render_peers(a);
+        a.el("searchInput").unchecked_into::<HtmlInputElement>().focus().ok();
+    });
+    bind(&app, "cancelBtn", "click", |a, _| {
+        if a.pending_offer.borrow().is_some() {
+            respond_to_offer(a, false);
+            return;
+        }
+        if !a.pending.borrow().is_empty() {
+            *a.cancel_requested.borrow_mut() = true;
+            a.set_text("centerHint", "Cancelling…");
+            return;
+        }
+        let first = a.incoming.borrow().keys().next().cloned();
+        if let Some(key) = first {
+            if let Some((peer_id, id)) = key.split_once(':') {
+                if let Some(dc) = a.channels.borrow().get(peer_id) {
+                    dc_send_str(dc, &json!({ "t": "cancel", "id": id }).to_string());
+                }
+                a.incoming.borrow_mut().remove(&key);
+            }
+            set_progress(a, None, Some("Transfer cancelled"));
+            return;
+        }
+        *a.cancel_requested.borrow_mut() = true;
+        a.set_text("centerHint", "Cancelling…");
     });
     bind(&app, "copyLinkBtn", "click", |a, _| {
         let aa = a.clone();
