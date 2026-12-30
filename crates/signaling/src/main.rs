@@ -163,7 +163,7 @@ async fn main() {
         .route("/", get(web::index))
         .route("/style.css", get(web::style))
         .route("/pairdrop_web.js", get(web::wasm_js))
-        .route("/pairdrop_web.wasm", get(web::wasm_bin))
+        .route("/pairdrop_web_bg.wasm", get(web::wasm_bin))
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws_handler))
         .with_state(state);

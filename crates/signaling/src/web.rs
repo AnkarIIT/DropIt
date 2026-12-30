@@ -46,7 +46,7 @@ pub async fn wasm_js() -> impl IntoResponse {
 }
 
 pub async fn wasm_bin() -> impl IntoResponse {
-    // wasm-bindgen names the module pairdrop_web_bg.wasm; we serve it at
-    // the stable URL /pairdrop_web.wasm used by the generated init call.
+    // wasm-bindgen names the module pairdrop_web_bg.wasm; serve it under
+    // its real name so the same URL resolves in Tauri's asset protocol.
     serve_dist_file("pairdrop_web_bg.wasm", "application/wasm").await
 }
