@@ -1,6 +1,6 @@
-/* PairDrop native WebRTC peer (C++).
+/* DropIt native WebRTC peer (C++).
  *
- * Two backends behind the same C ABI (see native/include/pairdrop.h):
+ * Two backends behind the same C ABI (see native/include/dropit.h):
  *
  * 1. Loopback (default, PD_WITH_LIBDATACHANNEL unset): two pd_peer objects
  *    linked in-process. This proves the Rust<->C++<->Assembly ABI in CI
@@ -22,7 +22,7 @@
 #include <rtc/rtc.hpp>
 #endif
 
-#include "pairdrop.h"
+#include "dropit.h"
 
 #include <cstdint>
 #include <cstring>
@@ -45,7 +45,7 @@ public:
 #ifdef PD_WITH_LIBDATACHANNEL
         if (!loopback_) {
             pc_ = std::make_shared<rtc::PeerConnection>();
-            auto dc = pc_->createDataChannel("pairdrop");
+            auto dc = pc_->createDataChannel("dropit");
             dc->onOpen([this]() { set_state(PD_PEER_OPEN); });
             dc->onMessage([this](const rtc::message_variant &data) {
                 deliver(data);
