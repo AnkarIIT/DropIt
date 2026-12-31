@@ -41,7 +41,9 @@ async fn spawn_server(extra: &[(&str, String)]) -> (u16, tokio::process::Child) 
     (port, child)
 }
 
-async fn connect(url: &str) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+async fn connect(
+    url: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
     let mut last_err = None;
     for _ in 0..50 {
         match tokio_tungstenite::connect_async(url).await {
@@ -60,7 +62,7 @@ async fn two_peers_join_room_and_relay_signal() {
     let (port, mut server) = spawn_server(&[]).await;
     let url = format!("ws://127.0.0.1:{port}/ws");
 
-    let result = async {
+    async {
         let mut alice = connect(&url).await;
         alice
             .send(Message::Text(
@@ -86,8 +88,7 @@ async fn two_peers_join_room_and_relay_signal() {
         let _ = recv_json(&mut alice, "alice sees bob").await;
         alice
             .send(Message::Text(
-                json!({"type":"signal","to":bob_id,"data":{"kind":"offer","sdp":"x"}})
-                    .to_string(),
+                json!({"type":"signal","to":bob_id,"data":{"kind":"offer","sdp":"x"}}).to_string(),
             ))
             .await
             .unwrap();
@@ -104,7 +105,6 @@ async fn two_peers_join_room_and_relay_signal() {
     .await;
 
     server.kill().await.ok();
-    let _ = result;
 }
 
 #[tokio::test]
@@ -112,7 +112,7 @@ async fn invalid_room_codes_are_rejected() {
     let (port, mut server) = spawn_server(&[]).await;
     let url = format!("ws://127.0.0.1:{port}/ws");
 
-    let result = async {
+    async {
         let mut peer = connect(&url).await;
         peer.send(Message::Text(
             json!({"type":"join","room":"../etc/passwd","name":"evil"}).to_string(),
@@ -121,12 +121,14 @@ async fn invalid_room_codes_are_rejected() {
         .unwrap();
         let reply = recv_json(&mut peer, "rejection").await;
         assert_eq!(reply["type"], "error");
-        assert!(reply["reason"].as_str().unwrap().contains("invalid room code"));
+        assert!(reply["reason"]
+            .as_str()
+            .unwrap()
+            .contains("invalid room code"));
     }
     .await;
 
     server.kill().await.ok();
-    let _ = result;
 }
 
 #[tokio::test]
@@ -134,7 +136,7 @@ async fn join_flooding_is_rate_limited() {
     let (port, mut server) = spawn_server(&[("DROPIT_JOINS_PER_MIN", "5".into())]).await;
     let url = format!("ws://127.0.0.1:{port}/ws");
 
-    let result = async {
+    async {
         let mut outcomes = Vec::new();
         for _ in 0..7 {
             let mut peer = connect(&url).await;
@@ -154,7 +156,6 @@ async fn join_flooding_is_rate_limited() {
     .await;
 
     server.kill().await.ok();
-    let _ = result;
 }
 
 #[tokio::test]
@@ -166,7 +167,7 @@ async fn idle_rooms_expire_with_notice() {
     .await;
     let url = format!("ws://127.0.0.1:{port}/ws");
 
-    let result = async {
+    async {
         let mut peer = connect(&url).await;
         peer.send(Message::Text(
             json!({"type":"join","room":"TEST42","name":"lonely"}).to_string(),
@@ -184,5 +185,4 @@ async fn idle_rooms_expire_with_notice() {
     .await;
 
     server.kill().await.ok();
-    let _ = result;
 }
