@@ -37,6 +37,17 @@ Stage 1 is internally split: **1a** (desktop↔desktop QUIC golden path, ~2–3 
 
 **Planning estimate:** about 13 to 18 calendar weeks for one experienced full-time developer to reach a public beta, if stages 2 to 4 overlap as shown. Part-time work is roughly two to three times longer. App-store review and external audit scheduling are outside this estimate. These are estimates to be revised after the spikes in [RESEARCH.md](docs/RESEARCH.md), not delivery promises.
 
+**Current sequencing: website first (decided 2026-12-31).** The browser path gets the next working sessions because it is zero-install, testable in two tabs, and its engine work is reused by every later stage. The stage labels below stay as capability gates; execution order is:
+
+1. **W1 — disk-backed browser receive:** OPFS staging, streaming BLAKE3 verification, quota check, collision-safe publish. Fixes the two honesty-breaking gaps (RAM assembly, no digest check).
+2. **W2 — session protocol v0.1 over WebRTC:** typed messages, versioning, limits, first-contact code comparison.
+3. **W3 — browser resume:** receiver-issued resume token + OPFS journal.
+4. **W4 — signalling productionization:** message caps, TLS runbook, TURN credentials endpoint.
+5. **W5 — TURN end-to-end:** coturn deployment + real cross-network matrix on real networks.
+6. **W6 — website UX polish:** folders in the received list, per-file progress, error states, accessibility basics.
+
+The native app (Stage 1) follows once the engine is stable, with the Tauri-Android spike (RESEARCH spike 7) still gating Android work.
+
 ## Stage 0: Truth and safety gate
 
 **Why first:** the current docs say files are never loaded into RAM and native transfer is "Phase 2", while the browser receiver keeps parts in memory and the native LAN transport is plain TCP with auto-accept. Shipping that as "secure" would be worse than shipping less.
