@@ -1,13 +1,13 @@
 [package]
-name = "pairdrop-cli"
-description = "PairDrop native CLI (LAN send/receive)"
+name = "dropit-cli"
+description = "DropIt native CLI (LAN send/receive)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "pairdrop"
+name = "dropit"
 path = "src/main.rs"
 
 [dependencies]
-pairdrop-core = { path = "../../crates/core" }
+dropit-core = { path = "../../crates/core" }
