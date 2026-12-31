@@ -1,12 +1,12 @@
 [package]
-name = "pairdrop-signaling"
-description = "PairDrop signalling server: rooms, presence and SDP/ICE relay only — never stores files"
+name = "dropit-signaling"
+description = "DropIt signalling server: rooms, presence and SDP/ICE relay only — never stores files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "pairdrop-signaling"
+name = "dropit-signaling"
 path = "src/main.rs"
 
 [dependencies]
