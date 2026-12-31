@@ -69,6 +69,10 @@ cargo run -p pairdrop-cli -- send 192.168.1.5:53317 photo.jpg some-folder/
 - [x] Browser ↔ browser WebRTC transfer (files and folders, any size via streaming)
 - [x] Apple-inspired radar UI: orbiting device avatars, light/dark themes, spring animations, tap-to-share, search-to-filter, progress ring on the center avatar
 - [x] Native CLI LAN transfer (multiple files/folders, BLAKE3-verified)
+- [x] Chunk-level resume: interrupted transfers pick up at the last flushed
+      offset (`<dir>/.pairdrop/` state), streamed hashing (no upfront
+      full-folder hash delay), live progress, OS-CSPRNG pairing codes,
+      manifest-anchored integrity, `bench` subcommand (~250 MiB/s loopback)
 - [x] Tauri 2 desktop/Android scaffold (needs `cargo tauri` + platform SDKs; see `apps/tauri/README.md`)
-- [ ] Phase 2: mDNS discovery, QUIC transport, native WebRTC (libdatachannel), pause/resume, accept prompt UI
+- [ ] Phase 2: mDNS discovery, QUIC transport, native WebRTC (libdatachannel), pause/cancel + accept-prompt UI
 - [ ] Phase 3: TURN relay for cross-internet, fingerprint pairing, packaging/signing

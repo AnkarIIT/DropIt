@@ -6,7 +6,11 @@ pub mod ffi;
 pub mod manifest;
 pub mod transfer;
 
-pub use transfer::{recv_stream, send_stream, TransferError, TransferReport};
+pub use transfer::{
+    discard_partial_transfer, recv_stream, recv_stream_with_progress, send_stream,
+    send_stream_with_progress, transfer_id_for, RecvProgress, SendProgress, TransferError,
+    TransferReport, STATE_DIR,
+};
 
 /// Generate a short room code (e.g. for pairdrop web pairing) from the
 /// operating system CSPRNG. Every symbol is drawn without modulo bias.
