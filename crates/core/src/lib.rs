@@ -1,18 +1,18 @@
-//! PairDrop shared core: Rust transfer engine calling into the native
+//! DropIt shared core: Rust transfer engine calling into the native
 //! C (framing/CRC dispatch), Assembly (CRC-32C kernels) and C++ (peer
-//! session) layers via the ABI in native/include/pairdrop.h.
+//! session) layers via the ABI in native/include/dropit.h.
 
 pub mod ffi;
 pub mod manifest;
 pub mod transfer;
 
 pub use transfer::{
-    discard_partial_transfer, recv_stream, recv_stream_with_progress, send_stream,
-    send_stream_with_progress, transfer_id_for, RecvProgress, SendProgress, TransferError,
-    TransferReport, STATE_DIR,
+    discard_partial_transfer, recv_stream, recv_stream_with_cancel, recv_stream_with_progress,
+    send_stream, send_stream_with_progress, transfer_id_for, RecvProgress, SendProgress,
+    TransferError, TransferReport, STATE_DIR,
 };
 
-/// Generate a short room code (e.g. for pairdrop web pairing) from the
+/// Generate a short room code (e.g. for dropit web pairing) from the
 /// operating system CSPRNG. Every symbol is drawn without modulo bias.
 pub fn room_code() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -38,14 +38,14 @@ pub fn room_code() -> String {
 }
 
 pub fn device_name() -> String {
-    for var in ["PAIRDROP_DEVICE_NAME", "COMPUTERNAME", "HOSTNAME"] {
+    for var in ["DROPIT_DEVICE_NAME", "COMPUTERNAME", "HOSTNAME"] {
         if let Ok(v) = std::env::var(var) {
             if !v.trim().is_empty() {
                 return v.trim().to_string();
             }
         }
     }
-    "pairdrop-device".to_string()
+    "dropit-device".to_string()
 }
 
 #[cfg(test)]
@@ -61,8 +61,8 @@ mod tests {
 
     #[test]
     fn crc32c_chaining_matches_one_shot() {
-        let whole = ffi::crc32c(b"hello pairdrop assembly");
-        let chained = ffi::crc32c_chained(&[b"hello ", b"pairdrop ", b"assembly"]);
+        let whole = ffi::crc32c(b"hello dropit assembly");
+        let chained = ffi::crc32c_chained(&[b"hello ", b"dropit ", b"assembly"]);
         assert_eq!(whole, chained);
     }
 
