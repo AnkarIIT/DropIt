@@ -68,9 +68,7 @@ pub fn encode_header(header: &PdHeader) -> Result<[u8; PD_FRAME_HEADER_LEN], Str
     let mut buf = [0u8; PD_FRAME_HEADER_LEN];
     let mut out_len = 0usize;
     // SAFETY: header/out/out_len all point to valid storage of the right size.
-    let rc = unsafe {
-        pd_frame_encode_header(header, buf.as_mut_ptr(), buf.len(), &mut out_len)
-    };
+    let rc = unsafe { pd_frame_encode_header(header, buf.as_mut_ptr(), buf.len(), &mut out_len) };
     if rc != 0 || out_len != PD_FRAME_HEADER_LEN {
         return Err(format!("pd_frame_encode_header failed: {rc}"));
     }
@@ -98,7 +96,9 @@ pub fn native_peer_loopback_roundtrip(message: &[u8]) -> Result<Vec<u8>, String>
         // SAFETY: user is the Collector registered below, alive during send.
         let collector = unsafe { &mut *(user as *mut Collector) };
         // SAFETY: data/len come from the C++ peer's send call.
-        collector.received.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+        collector
+            .received
+            .extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
     }
     extern "C" fn on_state(user: *mut c_void, state: c_int) {
         // SAFETY: same contract as on_message.
@@ -106,7 +106,10 @@ pub fn native_peer_loopback_roundtrip(message: &[u8]) -> Result<Vec<u8>, String>
         collector.states.push(state);
     }
 
-    let mut collector = Collector { received: Vec::new(), states: Vec::new() };
+    let mut collector = Collector {
+        received: Vec::new(),
+        states: Vec::new(),
+    };
     let user = &mut collector as *mut Collector as *mut c_void;
 
     // SAFETY: opaque pointers are only passed back to the C++ ABI; both are
@@ -127,7 +130,9 @@ pub fn native_peer_loopback_roundtrip(message: &[u8]) -> Result<Vec<u8>, String>
         let backend = if backend.is_null() {
             String::new()
         } else {
-            std::ffi::CStr::from_ptr(backend).to_string_lossy().into_owned()
+            std::ffi::CStr::from_ptr(backend)
+                .to_string_lossy()
+                .into_owned()
         };
         let rc = pd_peer_send(a, message.as_ptr(), message.len());
         let state = pd_peer_state(b);
