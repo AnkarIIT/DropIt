@@ -31,7 +31,12 @@ pub async fn style() -> impl IntoResponse {
 
 async fn serve_dist_file(name: &str, content_type: &str) -> impl IntoResponse {
     match std::fs::read(dist_dir().join(name)) {
-        Ok(bytes) => (StatusCode::OK, [(header::CONTENT_TYPE, content_type)], bytes).into_response(),
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, content_type)],
+            bytes,
+        )
+            .into_response(),
         Err(_) => (
             StatusCode::NOT_FOUND,
             "web bundle missing: build crates/web for wasm32 and run wasm-bindgen \
