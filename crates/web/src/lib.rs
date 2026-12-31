@@ -23,6 +23,9 @@ const CHUNK: usize = 16 * 1024;
 
 const TEMPLATE: &str = r###"
 <div class="phone" id="phone">
+  <div class="bg-blobs" aria-hidden="true">
+    <div class="blob"></div>
+  </div>
   <div class="drag-overlay" id="dragOverlay">Drop to share</div>
   <header class="topbar fade-up" style="--d:.02s">
     <button id="backBtn" class="icon-btn" aria-label="Leave room" title="Leave room">
@@ -112,11 +115,13 @@ const TEMPLATE: &str = r###"
 </div>
 "###;
 
-/* angle(deg, 0 = east, clockwise), radius (fraction of width), size px */
+/* angle(deg, 0 = east, clockwise), radius (fraction of width), size px.
+ * First three match the mockup: top-left inside, bottom-left and right
+ * avatars cropped by the phone edge. */
 const SLOTS: [(f64, f64, u32); 10] = [
-    (-68.0, 0.37, 58),
-    (168.0, 0.450, 62),
-    (14.0, 0.435, 70),
+    (-127.0, 0.30, 56),
+    (141.0, 0.49, 62),
+    (21.0, 0.46, 68),
     (-128.0, 0.30, 46),
     (118.0, 0.30, 44),
     (58.0, 0.475, 52),
@@ -570,6 +575,11 @@ fn render_peers(app: &Rc<App>) {
         let _ = style.set_property("left", &format!("{x}%"));
         let _ = style.set_property("top", &format!("{y}%"));
         let _ = style.set_property("z-index", &format!("{}", 10 - i));
+        let display_name = if peer.name.is_empty() {
+            peer.id.clone()
+        } else {
+            peer.name.clone()
+        };
         if let Some(face) = btn.first_element_child() {
             let fs = face.clone().unchecked_into::<HtmlElement>().style();
             let _ = fs.set_property("width", &format!("{size}px"));
@@ -578,20 +588,9 @@ fn render_peers(app: &Rc<App>) {
                 "font-size",
                 &format!("{}px", (size as f64 * 0.34).round() as u32),
             );
-            let _ = fs.set_property(
-                "background",
-                &gradient_for(if peer.name.is_empty() {
-                    &peer.id
-                } else {
-                    &peer.name
-                }),
-            );
+            let _ = fs.set_property("background", &gradient_for(&display_name));
             let _ = fs.set_property("animation-delay", &format!("{}s", (i as f64 * 0.7) % 5.0));
-            face.set_text_content(Some(&initials(if peer.name.is_empty() {
-                &peer.id
-            } else {
-                &peer.name
-            })));
+            face.set_text_content(Some(&initials(&display_name)));
         }
     }
     update_invite(app, &list);
