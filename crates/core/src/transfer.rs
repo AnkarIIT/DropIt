@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 pub const F_MANIFEST: u8 = 1;
@@ -18,7 +19,7 @@ pub const F_CANCEL: u8 = 7;
 /// interrupted transfer loses at most this much progress.
 const STATE_FLUSH_BYTES: u64 = 1024 * 1024;
 /// Directory inside the receive folder that holds resume state.
-pub const STATE_DIR: &str = ".pairdrop";
+pub const STATE_DIR: &str = ".dropit";
 
 #[derive(Debug)]
 pub struct TransferError(pub String);
@@ -354,7 +355,7 @@ pub fn recv_stream<S: Read + Write>(
 
 /// Like `recv_stream`, but reports progress to `progress`. If an earlier
 /// attempt with the same manifest was interrupted, resume state under
-/// `<out_dir>/.pairdrop/` is honoured: completed files are skipped, the
+/// `<out_dir>/.dropit/` is honoured: completed files are skipped, the
 /// partial file continues at its saved offset, and the reply tells the
 /// sender where to pick up.
 pub fn recv_stream_with_progress<S: Read + Write>(
@@ -362,6 +363,31 @@ pub fn recv_stream_with_progress<S: Read + Write>(
     out_dir: &Path,
     accept: &dyn Fn(&Manifest) -> bool,
     progress: &dyn Fn(&RecvProgress),
+) -> Result<TransferReport> {
+    recv_stream_inner(stream, out_dir, accept, progress, &AtomicBool::new(false))
+}
+
+/// Like [`recv_stream_with_progress`], but checks `cancel` between frames so
+/// a GUI can stop a transfer mid-flight. A cancelled transfer keeps its
+/// resume state under `<out_dir>/.dropit/`: receiving the same transfer
+/// again picks up where it stopped. Call [`discard_partial_transfer`] to
+/// throw the partial data away instead.
+pub fn recv_stream_with_cancel<S: Read + Write>(
+    stream: &mut S,
+    out_dir: &Path,
+    accept: &dyn Fn(&Manifest) -> bool,
+    progress: &dyn Fn(&RecvProgress),
+    cancel: &AtomicBool,
+) -> Result<TransferReport> {
+    recv_stream_inner(stream, out_dir, accept, progress, cancel)
+}
+
+fn recv_stream_inner<S: Read + Write>(
+    stream: &mut S,
+    out_dir: &Path,
+    accept: &dyn Fn(&Manifest) -> bool,
+    progress: &dyn Fn(&RecvProgress),
+    cancel: &AtomicBool,
 ) -> Result<TransferReport> {
     let (header, payload) = read_frame(stream)?;
     if header.typ != F_MANIFEST {
@@ -445,6 +471,10 @@ pub fn recv_stream_with_progress<S: Read + Write>(
     }
 
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            // Keep the resume state so a later attempt can pick up here.
+            return Err(err("transfer cancelled"));
+        }
         let (frame, payload) = read_frame(stream)?;
         match frame.typ {
             F_FILE_START => {
@@ -618,7 +648,7 @@ mod tests {
 
     fn tempdir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "pairdrop-test-{tag}-{}-{}",
+            "dropit-test-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -642,7 +672,7 @@ mod tests {
         let dst = root.join("dst");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dst).unwrap();
-        std::fs::write(src.join("hello.txt"), b"hello pairdrop").unwrap();
+        std::fs::write(src.join("hello.txt"), b"hello dropit").unwrap();
         std::fs::write(src.join("empty.bin"), b"").unwrap();
         std::fs::create_dir_all(src.join("sub/dir")).unwrap();
         let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
@@ -655,7 +685,7 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let report = send_stream(&mut stream, &inputs).unwrap();
             assert_eq!(report.files, 3);
-            assert_eq!(report.bytes, 14 + 300_000);
+            assert_eq!(report.bytes, b"hello dropit".len() as u64 + 300_000);
         });
 
         let mut stream = TcpStream::connect(addr).unwrap();
@@ -665,7 +695,7 @@ mod tests {
 
         assert_eq!(
             std::fs::read(dst.join("src/hello.txt")).unwrap(),
-            b"hello pairdrop"
+            b"hello dropit"
         );
         assert_eq!(std::fs::read(dst.join("src/empty.bin")).unwrap(), b"");
         assert_eq!(std::fs::read(dst.join("src/sub/dir/big.bin")).unwrap(), big);
@@ -775,6 +805,77 @@ mod tests {
         assert!(
             msg.contains("cancelled"),
             "expected a clean cancel error, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn receiver_cancel_mid_transfer_keeps_resume_state() {
+        let root = tempdir("midcancel");
+        let src = root.join("src");
+        let dst = root.join("dst");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+
+        let mib = 1024 * 1024;
+        let expected = fill(&src.join("big.bin"), 3 * mib, 13);
+        let inputs = vec![src.clone()];
+        let id = transfer_id_for(&inputs).unwrap();
+
+        // ---- Session 1: receiver cancels once the first MiB has landed.
+        let cancel = AtomicBool::new(false);
+        let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr1 = listener1.local_addr().unwrap();
+        let inputs1 = inputs.clone();
+        let server1 = thread::spawn(move || {
+            let (mut stream, _) = listener1.accept().unwrap();
+            send_stream(&mut stream, &inputs1)
+        });
+
+        let mut stream1 = TcpStream::connect(addr1).unwrap();
+        let recv_result = recv_stream_with_cancel(
+            &mut stream1,
+            &dst,
+            &|_| true,
+            &|p: &RecvProgress| {
+                if p.bytes >= mib as u64 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            },
+            &cancel,
+        );
+        // Closing our side unblocks the sender so it can observe the cancel.
+        drop(stream1);
+        let send_result = server1.join().unwrap();
+
+        let msg = recv_result.unwrap_err().to_string();
+        assert!(msg.contains("cancelled"), "receiver cancel error: {msg}");
+        assert!(
+            send_result.is_err(),
+            "sender must notice the cancelled receiver"
+        );
+
+        // The cancel must keep resumable state at the 1 MiB flush cadence.
+        let state_path = dst.join(STATE_DIR).join(format!("{id:08x}.json"));
+        let saved: ResumeState =
+            serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap();
+        assert_eq!(saved.files[0].received, mib as u64);
+
+        // ---- Session 2: resending the same selection resumes and completes.
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let inputs2 = inputs.clone();
+        let server2 = thread::spawn(move || {
+            let (mut stream, _) = listener2.accept().unwrap();
+            let report = send_stream(&mut stream, &inputs2).unwrap();
+            assert_eq!(report.files, 1);
+        });
+        let mut stream2 = TcpStream::connect(addr2).unwrap();
+        let report = recv_stream(&mut stream2, &dst, &|_| true).unwrap();
+        server2.join().unwrap();
+        assert_eq!(std::fs::read(dst.join("src/big.bin")).unwrap(), expected);
+        assert!(
+            !state_path.exists(),
+            "state cleaned up after successful resume"
         );
     }
 
