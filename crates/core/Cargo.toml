@@ -1,6 +1,6 @@
 [package]
-name = "pairdrop-core"
-description = "PairDrop shared transfer engine (Rust core, C framing, C++ peer, Assembly CRC)"
+name = "dropit-core"
+description = "DropIt shared transfer engine (Rust core, C framing, C++ peer, Assembly CRC)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
