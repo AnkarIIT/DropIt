@@ -1,9 +1,9 @@
-# PairDrop app (Tauri 2)
+# DropIt app (Tauri 2)
 
 Windows / Linux / Android app. The UI is the Rust-to-WASM frontend in
 `crates/web` (built into `crates/web/dist` by the `beforeBuildCommand`
 in `tauri.conf.json`; requires the `wasm32-unknown-unknown` target and
-`wasm-bindgen` on PATH). Native transfer lives in `pairdrop-core`.
+`wasm-bindgen` on PATH). Native transfer lives in `dropit-core`.
 Android builds still generate a Kotlin/Gradle shim via `tauri android`
 — tool-generated glue, not hand-written app code.
 
