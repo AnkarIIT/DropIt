@@ -3,7 +3,7 @@
  * Hallmark · answered F5 · circular chrome buttons are the reference navigation affordance, icons set in currentColor
  * Hallmark · dismissed 29 · sheet scrim blur sits over the live radar modal layer, the surface behind it stays solid
  * built: the project · redesign: polish · v2.0.0 */
-/* PairDrop radar UI. Motion: exponential ease-out springs, staggered
+/* DropIt radar UI. Motion: exponential ease-out springs, staggered
  * fade-ups, expanding pulse rings. Decorative motion stops under
  * prefers-reduced-motion. */
 
@@ -359,3 +359,19 @@ html.js .sheet-backdrop.hidden .sheet { transform: translateY(102%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
 }
+
+/* ---------- native LAN receive panel (Tauri shell only) ---------- */
+.native-row {
+  margin: 12px var(--space-3, 16px) 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(127, 127, 127, 0.08);
+  border: 1px solid rgba(127, 127, 127, 0.18);
+  display: grid;
+  gap: 10px;
+}
+.native-head { display: grid; gap: 2px; }
+.native-sub { font-size: 12px; opacity: 0.65; }
+.native-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.native-port { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.native-port input { width: 84px; }
