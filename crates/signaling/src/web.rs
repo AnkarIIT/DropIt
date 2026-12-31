@@ -1,8 +1,8 @@
-//! Serves the PairDrop website, whose frontend is Rust compiled to
+//! Serves the DropIt website, whose frontend is Rust compiled to
 //! WebAssembly (crates/web). The HTML shell and stylesheet are the
 //! authored files in crates/web (index.html, style.css), embedded here
 //! at compile time; the .wasm and its wasm-bindgen glue are read from
-//! the dist directory (PAIRDROP_WEB_DIST, default crates/web/dist),
+//! the dist directory (DROPIT_WEB_DIST, default crates/web/dist),
 //! produced by building crates/web for wasm32 and running wasm-bindgen
 //! (its build.rs also copies index.html/style.css into dist for Tauri).
 
@@ -13,7 +13,7 @@ use axum::{
 use std::path::PathBuf;
 
 fn dist_dir() -> PathBuf {
-    std::env::var("PAIRDROP_WEB_DIST")
+    std::env::var("DROPIT_WEB_DIST")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("crates/web/dist"))
 }
@@ -42,11 +42,11 @@ async fn serve_dist_file(name: &str, content_type: &str) -> impl IntoResponse {
 }
 
 pub async fn wasm_js() -> impl IntoResponse {
-    serve_dist_file("pairdrop_web.js", "application/javascript").await
+    serve_dist_file("dropit_web.js", "application/javascript").await
 }
 
 pub async fn wasm_bin() -> impl IntoResponse {
-    // wasm-bindgen names the module pairdrop_web_bg.wasm; serve it under
+    // wasm-bindgen names the module dropit_web_bg.wasm; serve it under
     // its real name so the same URL resolves in Tauri's asset protocol.
-    serve_dist_file("pairdrop_web_bg.wasm", "application/wasm").await
+    serve_dist_file("dropit_web_bg.wasm", "application/wasm").await
 }
