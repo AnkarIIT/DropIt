@@ -102,7 +102,7 @@ fn broadcast(state: &AppState, room: &str) {
     let msg = Message::Text(peers_json(state, room).to_string());
     let rooms = state.rooms.lock().unwrap();
     if let Some((peers, _)) = rooms.get(room) {
-        for (_, (_, sender)) in peers {
+        for (_, sender) in peers.values() {
             let _ = sender.send(msg.clone());
         }
     }
@@ -144,7 +144,10 @@ async fn handle_socket(socket: WebSocket, state: AppState, ip: IpAddr) {
         match value["type"].as_str() {
             Some("join") => {
                 let room = value["room"].as_str().unwrap_or("").to_string();
-                let name = value["name"].as_str().unwrap_or("dropit-device").to_string();
+                let name = value["name"]
+                    .as_str()
+                    .unwrap_or("dropit-device")
+                    .to_string();
                 if !valid_room_code(&room) {
                     let _ = out_tx.send(error_msg("invalid room code"));
                     continue;
@@ -240,8 +243,8 @@ mod web;
 
 #[tokio::main]
 async fn main() {
-    let addr = std::env::var("DROPIT_SIGNALING_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+    let addr =
+        std::env::var("DROPIT_SIGNALING_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
     let state = AppState {
         rooms: Arc::new(Mutex::new(HashMap::new())),
         counter: Arc::new(AtomicU64::new(1)),
@@ -273,8 +276,7 @@ async fn main() {
                 for senders in expired {
                     for sender in senders {
                         let _ = sender.send(Message::Text(
-                            json!({ "type": "expired", "reason": "room idle timeout" })
-                                .to_string(),
+                            json!({ "type": "expired", "reason": "room idle timeout" }).to_string(),
                         ));
                     }
                 }
@@ -291,9 +293,14 @@ async fn main() {
         .route("/ws", get(ws_handler))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind signalling addr");
-    eprintln!("dropit-signaling listening on http://{addr} (ws: /ws)");
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+    let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .expect("serve");
+        .expect("bind signalling addr");
+    eprintln!("dropit-signaling listening on http://{addr} (ws: /ws)");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("serve");
 }
