@@ -167,7 +167,9 @@ struct App {
 
 impl App {
     fn el(&self, id: &str) -> Element {
-        self.document.get_element_by_id(id).expect("element exists in template")
+        self.document
+            .get_element_by_id(id)
+            .expect("element exists in template")
     }
     fn html_el(&self, id: &str) -> HtmlElement {
         self.el(id).unchecked_into()
@@ -179,13 +181,17 @@ impl App {
         self.el(id).unchecked_into::<HtmlInputElement>().value()
     }
     fn set_input_value(&self, id: &str, v: &str) {
-        self.el(id).unchecked_into::<HtmlInputElement>().set_value(v);
+        self.el(id)
+            .unchecked_into::<HtmlInputElement>()
+            .set_value(v);
     }
     fn set_status(&self, text: &str) {
         self.set_text("status", text);
     }
     fn set_disabled(&self, id: &str, disabled: bool) {
-        self.el(id).unchecked_into::<HtmlButtonElement>().set_disabled(disabled);
+        self.el(id)
+            .unchecked_into::<HtmlButtonElement>()
+            .set_disabled(disabled);
     }
     fn style(&self, id: &str) -> CssStyleDeclaration {
         self.html_el(id).style()
@@ -203,7 +209,8 @@ fn sleep_ms(ms: i32) -> JsFuture {
         let cb = Closure::once(move || {
             let _ = res.call0(&JsValue::NULL);
         });
-        let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), ms);
+        let _ = win
+            .set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), ms);
         cb.forget();
     });
     JsFuture::from(promise)
@@ -272,9 +279,11 @@ async fn tauri_invoke(cmd: &str, payload: Value) -> Result<JsValue, String> {
 /// Subscribe to a Tauri event; the handler receives the emitted JSON.
 fn tauri_listen(name: &str, mut handler: impl FnMut(Value) + 'static) {
     let Some(tauri) = tauri_global() else { return };
-    let Some(event) = tauri_prop(&tauri, "event") else { return };
-    let Some(listen) = tauri_prop(&event, "listen")
-        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+    let Some(event) = tauri_prop(&tauri, "event") else {
+        return;
+    };
+    let Some(listen) =
+        tauri_prop(&event, "listen").and_then(|f| f.dyn_into::<js_sys::Function>().ok())
     else {
         return;
     };
@@ -308,7 +317,11 @@ fn initials(name: &str) -> String {
 }
 
 fn first_name(name: &str) -> String {
-    name.trim().split_whitespace().next().unwrap_or("there").to_string()
+    name.trim()
+        .split_whitespace()
+        .next()
+        .unwrap_or("there")
+        .to_string()
 }
 
 fn gradient_for(key: &str) -> String {
@@ -326,12 +339,20 @@ fn random_id() -> String {
 fn random_room() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     (0..6)
-        .map(|_| ALPHABET[(js_sys::Math::random() * ALPHABET.len() as f64) as usize % ALPHABET.len()] as char)
+        .map(|_| {
+            ALPHABET[(js_sys::Math::random() * ALPHABET.len() as f64) as usize % ALPHABET.len()]
+                as char
+        })
         .collect()
 }
 
 fn storage_get(key: &str) -> Option<String> {
-    window().local_storage().ok().flatten().and_then(|s| s.get_item(key).ok()).flatten()
+    window()
+        .local_storage()
+        .ok()
+        .flatten()
+        .and_then(|s| s.get_item(key).ok())
+        .flatten()
 }
 
 fn storage_set(key: &str, value: &str) {
@@ -353,8 +374,14 @@ fn apply_theme(app: &Rc<App>, theme: &str, persist: bool) {
     if let Some(root) = app.document.document_element() {
         let _ = root.set_attribute("data-theme", theme);
     }
-    let _ = app.el("themeLight").class_list().toggle_with_force("active", theme == "light");
-    let _ = app.el("themeDark").class_list().toggle_with_force("active", theme == "dark");
+    let _ = app
+        .el("themeLight")
+        .class_list()
+        .toggle_with_force("active", theme == "light");
+    let _ = app
+        .el("themeDark")
+        .class_list()
+        .toggle_with_force("active", theme == "dark");
     if persist {
         storage_set("dropit-theme", theme);
     }
@@ -362,12 +389,28 @@ fn apply_theme(app: &Rc<App>, theme: &str, persist: bool) {
 
 fn refresh_identity(app: &Rc<App>) {
     let name = app.my_name.borrow().clone();
-    app.set_text("greeting", &format!("Hi, {} ;)", if name.is_empty() { "there".into() } else { first_name(&name) }));
-    let avatar_text = if name.is_empty() { "You".to_string() } else { initials(&name) };
+    app.set_text(
+        "greeting",
+        &format!(
+            "Hi, {} ;)",
+            if name.is_empty() {
+                "there".into()
+            } else {
+                first_name(&name)
+            }
+        ),
+    );
+    let avatar_text = if name.is_empty() {
+        "You".to_string()
+    } else {
+        initials(&name)
+    };
     app.set_text("centerAvatar", &avatar_text);
     if app.selected_peer.borrow().is_none() {
         app.set_disabled("shareBtn", true);
-        let _ = app.el("shareBtn").set_attribute("aria-label", "No devices nearby yet");
+        let _ = app
+            .el("shareBtn")
+            .set_attribute("aria-label", "No devices nearby yet");
         app.set_text("centerName", "Waiting for devices");
         if !*app.transferring.borrow() {
             app.set_text(
@@ -386,9 +429,18 @@ fn refresh_selected_info(app: &Rc<App>) {
     let selected = app.selected_peer.borrow().clone();
     if let Some(id) = selected {
         if let Some(peer) = app.peers.borrow().get(&id).cloned() {
-            app.set_text("centerName", if peer.name.is_empty() { &peer.id } else { &peer.name });
+            app.set_text(
+                "centerName",
+                if peer.name.is_empty() {
+                    &peer.id
+                } else {
+                    &peer.name
+                },
+            );
             app.set_disabled("shareBtn", false);
-            let _ = app.el("shareBtn").set_attribute("aria-label", &format!("Share with {}", peer.name));
+            let _ = app
+                .el("shareBtn")
+                .set_attribute("aria-label", &format!("Share with {}", peer.name));
             if !*app.transferring.borrow() {
                 app.set_text("centerHint", "Tap to share");
             }
@@ -417,7 +469,11 @@ fn update_invite(app: &Rc<App>, list: &[PeerInfo]) {
         let link = app.el("inviteLink").unchecked_into::<HtmlAnchorElement>();
         link.set_href(&href);
         let room = app.current_room.borrow().clone();
-        let link_text = if room.is_empty() { href.clone() } else { format!("Join room {room}") };
+        let link_text = if room.is_empty() {
+            href.clone()
+        } else {
+            format!("Join room {room}")
+        };
         app.set_text("inviteLink", &link_text);
     } else {
         let _ = app.el("inviteRow").set_attribute("hidden", "");
@@ -430,7 +486,10 @@ fn render_peers(app: &Rc<App>) {
     list.sort_by(|a, b| a.id.cmp(&b.id));
     {
         let mut sel = app.selected_peer.borrow_mut();
-        if sel.as_ref().is_some_and(|id| !list.iter().any(|p| &p.id == id)) {
+        if sel
+            .as_ref()
+            .is_some_and(|id| !list.iter().any(|p| &p.id == id))
+        {
             *sel = None;
         }
         if sel.is_none() {
@@ -472,20 +531,28 @@ fn render_peers(app: &Rc<App>) {
             btn_el.append_child(&face).ok();
             let a = app.clone();
             let pid = peer.id.clone();
-            let cb = Closure::wrap(Box::new(move |_e: &Event| on_peer_tap(&a, &pid)) as Box<dyn FnMut(&Event)>);
+            let cb = Closure::wrap(
+                Box::new(move |_e: &Event| on_peer_tap(&a, &pid)) as Box<dyn FnMut(&Event)>
+            );
             btn_el
                 .add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())
                 .ok();
             cb.forget();
             layer.append_child(&btn_el).ok();
-            app.peer_els.borrow_mut().insert(peer.id.clone(), btn_el.clone());
+            app.peer_els
+                .borrow_mut()
+                .insert(peer.id.clone(), btn_el.clone());
             btn = Some(btn_el);
         }
         let btn = btn.unwrap();
         let dimmed = !query.is_empty() && !peer.name.to_lowercase().contains(&query);
         let class = format!(
             "peer{}{}",
-            if Some(&peer.id) == selected.as_ref() { " selected" } else { "" },
+            if Some(&peer.id) == selected.as_ref() {
+                " selected"
+            } else {
+                ""
+            },
             if dimmed { " dimmed" } else { "" }
         );
         let _ = btn.set_attribute("class", &class);
@@ -498,10 +565,24 @@ fn render_peers(app: &Rc<App>) {
             let fs = face.clone().unchecked_into::<HtmlElement>().style();
             let _ = fs.set_property("width", &format!("{size}px"));
             let _ = fs.set_property("height", &format!("{size}px"));
-            let _ = fs.set_property("font-size", &format!("{}px", (size as f64 * 0.34).round() as u32));
-            let _ = fs.set_property("background", &gradient_for(if peer.name.is_empty() { &peer.id } else { &peer.name }));
+            let _ = fs.set_property(
+                "font-size",
+                &format!("{}px", (size as f64 * 0.34).round() as u32),
+            );
+            let _ = fs.set_property(
+                "background",
+                &gradient_for(if peer.name.is_empty() {
+                    &peer.id
+                } else {
+                    &peer.name
+                }),
+            );
             let _ = fs.set_property("animation-delay", &format!("{}s", (i as f64 * 0.7) % 5.0));
-            face.set_text_content(Some(&initials(if peer.name.is_empty() { &peer.id } else { &peer.name })));
+            face.set_text_content(Some(&initials(if peer.name.is_empty() {
+                &peer.id
+            } else {
+                &peer.name
+            })));
         }
     }
     update_invite(app, &list);
@@ -515,7 +596,9 @@ fn on_peer_tap(app: &Rc<App>, peer_id: &str) {
         return;
     }
     if app.selected_files.borrow().is_empty() {
-        app.el("fileInput").unchecked_into::<HtmlInputElement>().click();
+        app.el("fileInput")
+            .unchecked_into::<HtmlInputElement>()
+            .click();
     } else {
         let a = app.clone();
         spawn_local(async move { send_files(&a).await });
@@ -538,7 +621,9 @@ fn set_progress(app: &Rc<App>, fraction: Option<f64>, label: Option<&str>) {
             let _ = app.el("cancelBtn").remove_attribute("hidden");
             *app.transferring.borrow_mut() = true;
             let _ = app.el("radar").class_list().add_1("transferring");
-            let _ = app.style("progressRing").set_property("--p", &f.clamp(0.0, 1.0).to_string());
+            let _ = app
+                .style("progressRing")
+                .set_property("--p", &f.clamp(0.0, 1.0).to_string());
             if let Some(label) = label {
                 app.set_text("centerHint", label);
             }
@@ -578,7 +663,8 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
         return pc.clone();
     }
     let config: RtcConfiguration =
-        json_to_js(&json!({ "iceServers": [{ "urls": "stun:stun.l.google.com:19302" }] })).unchecked_into();
+        json_to_js(&json!({ "iceServers": [{ "urls": "stun:stun.l.google.com:19302" }] }))
+            .unchecked_into();
     let pc = RtcPeerConnection::new_with_configuration(&config)
         .unwrap_or_else(|_| RtcPeerConnection::new().expect("RTCPeerConnection"));
     app.pcs.borrow_mut().insert(peer_id.to_string(), pc.clone());
@@ -588,7 +674,9 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
         let pid = peer_id.to_string();
         let cb = Closure::wrap(Box::new(move |ev: RtcPeerConnectionIceEvent| {
             if let Some(candidate) = ev.candidate() {
-                let s = js_sys::JSON::stringify(&candidate.to_json()).ok().and_then(|v| v.as_string());
+                let s = js_sys::JSON::stringify(&candidate.to_json())
+                    .ok()
+                    .and_then(|v| v.as_string());
                 if let Some(s) = s {
                     if let Ok(v) = serde_json::from_str::<Value>(&s) {
                         send_signal(&a, &pid, json!({ "kind": "ice", "candidate": v }));
@@ -621,7 +709,11 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
             if let Some(pc) = pc {
                 if let Ok(offer) = call(pc.as_ref(), "createOffer", &[]) {
                     if let Ok(offer) = await_js(offer).await {
-                        let _ = await_js(call(pc.as_ref(), "setLocalDescription", &[offer]).unwrap_or(JsValue::NULL)).await;
+                        let _ = await_js(
+                            call(pc.as_ref(), "setLocalDescription", &[offer])
+                                .unwrap_or(JsValue::NULL),
+                        )
+                        .await;
                         send_signal(&a, &pid, json!({ "kind": "offer", "sdp": local_sdp(&pc) }));
                     }
                 }
@@ -641,10 +733,14 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
 
 fn bind_channel(app: &Rc<App>, peer_id: &str, dc: RtcDataChannel) {
     dc.set_binary_type(RtcDataChannelType::Arraybuffer);
-    app.channels.borrow_mut().insert(peer_id.to_string(), dc.clone());
+    app.channels
+        .borrow_mut()
+        .insert(peer_id.to_string(), dc.clone());
     {
         let a = app.clone();
-        let cb = Closure::wrap(Box::new(move |_ev: Event| refresh_selected_info(&a)) as Box<dyn FnMut(Event)>);
+        let cb = Closure::wrap(
+            Box::new(move |_ev: Event| refresh_selected_info(&a)) as Box<dyn FnMut(Event)>
+        );
         dc.set_onopen(Some(cb.as_ref().unchecked_ref()));
         cb.forget();
     }
@@ -723,7 +819,13 @@ async fn send_files(app: &Rc<App>) {
         .peers
         .borrow()
         .get(&peer_id)
-        .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
+        .map(|p| {
+            if p.name.is_empty() {
+                p.id.clone()
+            } else {
+                p.name.clone()
+            }
+        })
         .unwrap_or_else(|| peer_id.clone());
     let files: Vec<File> = app.selected_files.borrow().clone();
     *app.transferring.borrow_mut() = true;
@@ -739,8 +841,15 @@ async fn send_files(app: &Rc<App>) {
         let total: u64 = files.iter().map(|f| f.size() as u64).sum();
         let slot = Rc::new(RefCell::new(None::<bool>));
         app.pending.borrow_mut().insert(id.clone(), slot.clone());
-        dc_send_str(&dc, &json!({ "t": "offer", "id": id, "files": meta }).to_string());
-        set_progress(app, Some(0.0), Some(&format!("Waiting for {peer_name} to accept…")));
+        dc_send_str(
+            &dc,
+            &json!({ "t": "offer", "id": id, "files": meta }).to_string(),
+        );
+        set_progress(
+            app,
+            Some(0.0),
+            Some(&format!("Waiting for {peer_name} to accept…")),
+        );
         let mut waited = 0;
         let accepted = loop {
             if let Some(v) = *slot.borrow() {
@@ -766,7 +875,10 @@ async fn send_files(app: &Rc<App>) {
         set_progress(app, Some(0.0), Some(&format!("Sending to {peer_name}…")));
         let mut sent: u64 = 0;
         for (i, file) in files.iter().enumerate() {
-            dc_send_str(&dc, &json!({ "t": "file", "id": id, "index": i }).to_string());
+            dc_send_str(
+                &dc,
+                &json!({ "t": "file", "id": id, "index": i }).to_string(),
+            );
             let size = file.size() as u64;
             let mut off: u64 = 0;
             while off < size {
@@ -776,26 +888,44 @@ async fn send_files(app: &Rc<App>) {
                 }
                 let end = (off + CHUNK as u64).min(size);
                 let blob: Blob = file.clone().unchecked_into();
-                let slice = blob.slice_with_f64_and_f64(off as f64, end as f64).map_err(|e| format!("{e:?}"))?;
-                let buf = await_js(slice.array_buffer().into()).await.map_err(|e| format!("{e:?}"))?;
+                let slice = blob
+                    .slice_with_f64_and_f64(off as f64, end as f64)
+                    .map_err(|e| format!("{e:?}"))?;
+                let buf = await_js(slice.array_buffer().into())
+                    .await
+                    .map_err(|e| format!("{e:?}"))?;
                 let bytes = js_sys::Uint8Array::new(&buf).to_vec();
                 sent += bytes.len() as u64;
                 dc_send_bytes(&dc, &bytes);
                 set_progress(
                     app,
-                    Some(if total == 0 { 1.0 } else { sent as f64 / total as f64 }),
-                    Some(&format!("Sending to {peer_name}, {}%", if total == 0 { 100 } else { sent * 100 / total })),
+                    Some(if total == 0 {
+                        1.0
+                    } else {
+                        sent as f64 / total as f64
+                    }),
+                    Some(&format!(
+                        "Sending to {peer_name}, {}%",
+                        if total == 0 { 100 } else { sent * 100 / total }
+                    )),
                 );
                 wait_drain(&dc).await;
                 off = end;
             }
-            dc_send_str(&dc, &json!({ "t": "file_end", "id": id, "index": i }).to_string());
+            dc_send_str(
+                &dc,
+                &json!({ "t": "file_end", "id": id, "index": i }).to_string(),
+            );
         }
         dc_send_str(&dc, &json!({ "t": "done", "id": id }).to_string());
         Ok::<(), String>(())
     };
     match run.await {
-        Ok(()) => set_progress(app, None, Some(&format!("Sent to {peer_name}, tap to share more"))),
+        Ok(()) => set_progress(
+            app,
+            None,
+            Some(&format!("Sent to {peer_name}, tap to share more")),
+        ),
         Err(e) => set_progress(app, None, Some(&format!("Failed: {e}"))),
     }
 }
@@ -804,20 +934,29 @@ fn finish_file(app: &Rc<App>, state: &RecvState) {
     if state.index < 0 {
         return;
     }
-    let Some(meta) = state.files.get(state.index as usize) else { return };
+    let Some(meta) = state.files.get(state.index as usize) else {
+        return;
+    };
     let arr = js_sys::Array::new();
     for part in &meta.parts {
         arr.push(&js_sys::Uint8Array::from(part.as_slice()));
     }
-    let Ok(blob) = Blob::new_with_u8_array_sequence(&arr) else { return };
-    let Ok(url) = Url::create_object_url_with_blob(&blob) else { return };
+    let Ok(blob) = Blob::new_with_u8_array_sequence(&arr) else {
+        return;
+    };
+    let Ok(url) = Url::create_object_url_with_blob(&blob) else {
+        return;
+    };
     let li = app.document.create_element("li").unwrap();
     let a = app.document.create_element("a").unwrap();
     let a_html = a.clone().unchecked_into::<HtmlAnchorElement>();
     a_html.set_href(&url);
     let base = meta.name.rsplit('/').next().unwrap_or(&meta.name);
     a_html.set_download(base);
-    a_html.set_text_content(Some(&format!("{} ({:.0} bytes)", meta.name, meta.size as f64)));
+    a_html.set_text_content(Some(&format!(
+        "{} ({:.0} bytes)",
+        meta.name, meta.size as f64
+    )));
     li.append_child(&a).ok();
     app.el("receivedList").append_child(&li).ok();
 }
@@ -825,7 +964,11 @@ fn finish_file(app: &Rc<App>, state: &RecvState) {
 fn receive_progress(state: &RecvState) -> f64 {
     let total: usize = state.files.iter().map(|f| f.size).sum();
     let got: usize = state.files.iter().map(|f| f.got).sum();
-    if total == 0 { 0.0 } else { got as f64 / total as f64 }
+    if total == 0 {
+        0.0
+    } else {
+        got as f64 / total as f64
+    }
 }
 
 fn format_bytes(n: u64) -> String {
@@ -849,7 +992,13 @@ fn peer_display(app: &Rc<App>, peer_id: &str) -> String {
     app.peers
         .borrow()
         .get(peer_id)
-        .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
+        .map(|p| {
+            if p.name.is_empty() {
+                p.id.clone()
+            } else {
+                p.name.clone()
+            }
+        })
         .unwrap_or_else(|| peer_id.to_string())
 }
 
@@ -889,8 +1038,11 @@ fn build_receive_sheet(app: &Rc<App>) {
         let _ = btn.set_attribute("class", cls);
         btn.set_text_content(Some(label));
         let a = app.clone();
-        let cb = Closure::wrap(Box::new(move |_e: &Event| respond_to_offer(&a, accept)) as Box<dyn FnMut(&Event)>);
-        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref()).ok();
+        let cb = Closure::wrap(
+            Box::new(move |_e: &Event| respond_to_offer(&a, accept)) as Box<dyn FnMut(&Event)>
+        );
+        btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())
+            .ok();
         cb.forget();
         actions.append_child(&btn).ok();
     }
@@ -921,11 +1073,18 @@ fn show_receive_prompt(app: &Rc<App>, peer_id: &str, files: &[RecvFile]) {
     list.set_text_content(Some(""));
     for f in files {
         if let Ok(li) = app.document.create_element("li") {
-            li.set_text_content(Some(&format!("{} ({})", f.name, format_bytes(f.size as u64))));
+            li.set_text_content(Some(&format!(
+                "{} ({})",
+                f.name,
+                format_bytes(f.size as u64)
+            )));
             list.append_child(&li).ok();
         }
     }
-    app.el("acceptBtn").unchecked_into::<HtmlButtonElement>().focus().ok();
+    app.el("acceptBtn")
+        .unchecked_into::<HtmlButtonElement>()
+        .focus()
+        .ok();
 }
 
 fn hide_receive_prompt(app: &Rc<App>) {
@@ -935,7 +1094,9 @@ fn hide_receive_prompt(app: &Rc<App>) {
 }
 
 fn respond_to_offer(app: &Rc<App>, accept: bool) {
-    let Some((peer_id, id)) = app.pending_offer.borrow_mut().take() else { return };
+    let Some((peer_id, id)) = app.pending_offer.borrow_mut().take() else {
+        return;
+    };
     hide_receive_prompt(app);
     if *app.native_offering.borrow() {
         // The decision goes to the native shell instead of a data channel.
@@ -966,13 +1127,19 @@ fn respond_to_offer(app: &Rc<App>, accept: bool) {
 fn share_first_match(app: &Rc<App>) {
     let list = others(app);
     let q = app.input_value("searchInput").trim().to_lowercase();
-    let m = list.iter().find(|p| p.name.to_lowercase().contains(&q)).or_else(|| list.first());
+    let m = list
+        .iter()
+        .find(|p| p.name.to_lowercase().contains(&q))
+        .or_else(|| list.first());
     if let Some(peer) = m {
         on_peer_tap(app, &peer.id.clone());
     } else if app.ws.borrow().is_none() {
         connect(app);
     } else {
-        app.set_text("subtitle", "No devices nearby yet. Share the room link above.");
+        app.set_text(
+            "subtitle",
+            "No devices nearby yet. Share the room link above.",
+        );
         let _ = app.el("subtitle").class_list().remove_1("error");
     }
 }
@@ -1012,14 +1179,31 @@ fn on_binary(app: &Rc<App>, peer_id: &str, bytes: &[u8]) {
         .peers
         .borrow()
         .get(&label_name)
-        .map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() })
+        .map(|p| {
+            if p.name.is_empty() {
+                p.id.clone()
+            } else {
+                p.name.clone()
+            }
+        })
         .unwrap_or(label_name);
-    set_progress(app, Some(progress), Some(&format!("Receiving from {display}, {}%", (progress * 100.0) as u32)));
+    set_progress(
+        app,
+        Some(progress),
+        Some(&format!(
+            "Receiving from {display}, {}%",
+            (progress * 100.0) as u32
+        )),
+    );
 }
 
 fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
     let t = msg.get("t").and_then(|v| v.as_str()).unwrap_or("");
-    let id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let id = msg
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     match t {
         "offer" => {
             let files: Vec<RecvFile> = msg
@@ -1028,7 +1212,11 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
                 .map(|arr| {
                     arr.iter()
                         .map(|f| RecvFile {
-                            name: f.get("name").and_then(|v| v.as_str()).unwrap_or("file").to_string(),
+                            name: f
+                                .get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("file")
+                                .to_string(),
                             size: f.get("size").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
                             parts: Vec::new(),
                             got: 0,
@@ -1036,8 +1224,14 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
                         .collect()
                 })
                 .unwrap_or_default();
-            let state = Rc::new(RefCell::new(RecvState { peer_id: peer_id.to_string(), index: -1, files }));
-            app.incoming.borrow_mut().insert(format!("{peer_id}:{id}"), state.clone());
+            let state = Rc::new(RefCell::new(RecvState {
+                peer_id: peer_id.to_string(),
+                index: -1,
+                files,
+            }));
+            app.incoming
+                .borrow_mut()
+                .insert(format!("{peer_id}:{id}"), state.clone());
             if app.pending_offer.borrow().is_some() {
                 // One sheet at a time: decline extras while a prompt is open.
                 if let Some(dc) = app.channels.borrow().get(peer_id) {
@@ -1056,7 +1250,8 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
         }
         "file" => {
             if let Some(state) = app.incoming.borrow().get(&format!("{peer_id}:{id}")) {
-                state.borrow_mut().index = msg.get("index").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+                state.borrow_mut().index =
+                    msg.get("index").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
             }
         }
         "file_end" => {
@@ -1102,7 +1297,10 @@ fn on_signal_message(app: &Rc<App>, msg: &Value) {
         let n = others(app).len();
         let room = app.current_room.borrow().clone();
         let subtitle = if n > 0 {
-            format!("{n} device{} nearby in room {room}", if n == 1 { "" } else { "s" })
+            format!(
+                "{n} device{} nearby in room {room}",
+                if n == 1 { "" } else { "s" }
+            )
         } else {
             "With whom to share?".to_string()
         };
@@ -1112,28 +1310,66 @@ fn on_signal_message(app: &Rc<App>, msg: &Value) {
     if typ != "signal" {
         return;
     }
-    let from = msg.get("from").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let Some(data) = msg.get("data").cloned() else { return };
+    let from = msg
+        .get("from")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let Some(data) = msg.get("data").cloned() else {
+        return;
+    };
     match data.get("kind").and_then(|v| v.as_str()) {
         Some("offer") => {
-            let sdp = data.get("sdp").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let sdp = data
+                .get("sdp")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let a = app.clone();
             spawn_local(async move {
                 let pc = ensure_peer(&a, &from, false);
-                let _ = await_js(call(pc.as_ref(), "setRemoteDescription", &[desc_init(&sdp, "offer").into()]).unwrap_or(JsValue::NULL)).await;
+                let _ = await_js(
+                    call(
+                        pc.as_ref(),
+                        "setRemoteDescription",
+                        &[desc_init(&sdp, "offer").into()],
+                    )
+                    .unwrap_or(JsValue::NULL),
+                )
+                .await;
                 if let Ok(ans) = call(pc.as_ref(), "createAnswer", &[]) {
                     if let Ok(ans) = await_js(ans).await {
-                        let _ = await_js(call(pc.as_ref(), "setLocalDescription", &[ans]).unwrap_or(JsValue::NULL)).await;
-                        send_signal(&a, &from, json!({ "kind": "answer", "sdp": local_sdp(&pc) }));
+                        let _ = await_js(
+                            call(pc.as_ref(), "setLocalDescription", &[ans])
+                                .unwrap_or(JsValue::NULL),
+                        )
+                        .await;
+                        send_signal(
+                            &a,
+                            &from,
+                            json!({ "kind": "answer", "sdp": local_sdp(&pc) }),
+                        );
                     }
                 }
             });
         }
         Some("answer") => {
-            let sdp = data.get("sdp").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let sdp = data
+                .get("sdp")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if let Some(pc) = app.pcs.borrow().get(&from).cloned() {
                 spawn_local(async move {
-                    let _ = await_js(call(pc.as_ref(), "setRemoteDescription", &[desc_init(&sdp, "answer").into()]).unwrap_or(JsValue::NULL)).await;
+                    let _ = await_js(
+                        call(
+                            pc.as_ref(),
+                            "setRemoteDescription",
+                            &[desc_init(&sdp, "answer").into()],
+                        )
+                        .unwrap_or(JsValue::NULL),
+                    )
+                    .await;
                 });
             }
         }
@@ -1142,7 +1378,11 @@ fn on_signal_message(app: &Rc<App>, msg: &Value) {
                 if let Some(candidate) = data.get("candidate") {
                     let init: RtcIceCandidateInit = json_to_js(candidate).unchecked_into();
                     spawn_local(async move {
-                        let _ = await_js(call(pc.as_ref(), "addIceCandidate", &[init.into()]).unwrap_or(JsValue::NULL)).await;
+                        let _ = await_js(
+                            call(pc.as_ref(), "addIceCandidate", &[init.into()])
+                                .unwrap_or(JsValue::NULL),
+                        )
+                        .await;
                     });
                 }
             }
@@ -1174,7 +1414,11 @@ fn connect(app: &Rc<App>) {
     {
         let p = app.el("shareLink");
         p.set_text_content(Some(""));
-        p.append_child(&app.document.create_text_node("Anyone with this link joins your room: ")).ok();
+        p.append_child(
+            &app.document
+                .create_text_node("Anyone with this link joins your room: "),
+        )
+        .ok();
         let a = app.document.create_element("a").unwrap();
         let href = app.window.location().href().unwrap_or_default();
         let anchor = a.clone().unchecked_into::<HtmlAnchorElement>();
@@ -1182,7 +1426,17 @@ fn connect(app: &Rc<App>) {
         anchor.set_text_content(Some(&href));
         p.append_child(&a).ok();
     }
-    let proto = if app.window.location().protocol().map(|p| p == "https:").unwrap_or(false) { "wss:" } else { "ws:" };
+    let proto = if app
+        .window
+        .location()
+        .protocol()
+        .map(|p| p == "https:")
+        .unwrap_or(false)
+    {
+        "wss:"
+    } else {
+        "ws:"
+    };
     let host = app.window.location().host().unwrap_or_default();
     let url = format!("{proto}//{host}/ws");
     let ws = match WebSocket::new(&url) {
@@ -1234,7 +1488,10 @@ fn connect(app: &Rc<App>) {
         let a = app.clone();
         let cb = Closure::wrap(Box::new(move |_ev: Event| {
             a.set_status("Could not reach the signalling server.");
-            a.set_text("subtitle", "Could not connect. Check the server and try again.");
+            a.set_text(
+                "subtitle",
+                "Could not connect. Check the server and try again.",
+            );
             let _ = a.el("subtitle").class_list().add_1("error");
         }) as Box<dyn FnMut(Event)>);
         ws.set_onerror(Some(cb.as_ref().unchecked_ref()));
@@ -1261,7 +1518,11 @@ fn refresh_file_list(app: &Rc<App>) {
     let files = app.selected_files.borrow().clone();
     for f in &files {
         if let Ok(li) = app.document.create_element("li") {
-            li.set_text_content(Some(&format!("{} ({:.0} bytes)", file_rel_name(f), f.size())));
+            li.set_text_content(Some(&format!(
+                "{} ({:.0} bytes)",
+                file_rel_name(f),
+                f.size()
+            )));
             list.append_child(&li).ok();
         }
     }
@@ -1364,7 +1625,11 @@ fn setup_native(app: &Rc<App>) {
                 .map(|arr| {
                     arr.iter()
                         .map(|f| RecvFile {
-                            name: f.get("name").and_then(|v| v.as_str()).unwrap_or("file").to_string(),
+                            name: f
+                                .get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("file")
+                                .to_string(),
                             size: f.get("size").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
                             parts: Vec::new(),
                             got: 0,
@@ -1404,8 +1669,14 @@ fn setup_native(app: &Rc<App>) {
         let a = app.clone();
         tauri_listen("dropit://receive-done", move |msg| {
             let ok = msg.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let cancelled = msg.get("cancelled").and_then(|v| v.as_bool()).unwrap_or(false);
-            let declined = msg.get("declined").and_then(|v| v.as_bool()).unwrap_or(false);
+            let cancelled = msg
+                .get("cancelled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let declined = msg
+                .get("declined")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let message = msg
                 .get("message")
                 .and_then(|v| v.as_str())
@@ -1423,7 +1694,8 @@ fn setup_native(app: &Rc<App>) {
             let label = if declined {
                 "Declined incoming files".to_string()
             } else if cancelled {
-                "Transfer cancelled — progress saved; listen again and the sender can resume".to_string()
+                "Transfer cancelled — progress saved; listen again and the sender can resume"
+                    .to_string()
             } else if ok {
                 message
             } else {
@@ -1481,7 +1753,11 @@ pub fn start() {
     };
     let user_chose_theme = storage_get("dropit-theme").is_some();
     let initial_theme = storage_get("dropit-theme").unwrap_or_else(|| {
-        if system_dark(&app) { "dark".into() } else { "light".into() }
+        if system_dark(&app) {
+            "dark".into()
+        } else {
+            "light".into()
+        }
     });
     apply_theme(&app, &initial_theme, false);
     if !user_chose_theme {
@@ -1507,10 +1783,16 @@ pub fn start() {
         }
     }
 
-    bind(&app, "themeLight", "click", |a, _| apply_theme(a, "light", true));
-    bind(&app, "themeDark", "click", |a, _| apply_theme(a, "dark", true));
+    bind(&app, "themeLight", "click", |a, _| {
+        apply_theme(a, "light", true)
+    });
+    bind(&app, "themeDark", "click", |a, _| {
+        apply_theme(a, "dark", true)
+    });
     bind(&app, "joinBtn", "click", |a, _| connect(a));
-    bind(&app, "genRoomBtn", "click", |a, _| a.set_input_value("setupRoom", &random_room()));
+    bind(&app, "genRoomBtn", "click", |a, _| {
+        a.set_input_value("setupRoom", &random_room())
+    });
     bind(&app, "setupRoom", "keydown", |a, e| {
         let ev: KeyboardEvent = e.clone().unchecked_into();
         if ev.key() == "Enter" {
@@ -1556,11 +1838,16 @@ pub fn start() {
             return;
         }
         if a.selected_peer.borrow().is_none() {
-            a.el("searchInput").unchecked_into::<HtmlInputElement>().focus().ok();
+            a.el("searchInput")
+                .unchecked_into::<HtmlInputElement>()
+                .focus()
+                .ok();
             return;
         }
         if a.selected_files.borrow().is_empty() {
-            a.el("fileInput").unchecked_into::<HtmlInputElement>().click();
+            a.el("fileInput")
+                .unchecked_into::<HtmlInputElement>()
+                .click();
         } else {
             let aa = a.clone();
             spawn_local(async move { send_files(&aa).await });
@@ -1579,7 +1866,10 @@ pub fn start() {
                 a.set_input_value("searchInput", "");
                 update_search_clear(a);
                 render_peers(a);
-                a.el("searchInput").unchecked_into::<HtmlInputElement>().blur().ok();
+                a.el("searchInput")
+                    .unchecked_into::<HtmlInputElement>()
+                    .blur()
+                    .ok();
             }
             _ => {}
         }
@@ -1588,7 +1878,10 @@ pub fn start() {
         a.set_input_value("searchInput", "");
         update_search_clear(a);
         render_peers(a);
-        a.el("searchInput").unchecked_into::<HtmlInputElement>().focus().ok();
+        a.el("searchInput")
+            .unchecked_into::<HtmlInputElement>()
+            .focus()
+            .ok();
     });
     bind(&app, "cancelBtn", "click", |a, _| {
         if a.pending_offer.borrow().is_some() {
@@ -1625,14 +1918,20 @@ pub fn start() {
         let aa = a.clone();
         spawn_local(async move {
             let href = aa.window.location().href().unwrap_or_default();
-            let ok = match js_sys::Reflect::get(aa.window.navigator().as_ref(), &JsValue::from_str("clipboard")) {
+            let ok = match js_sys::Reflect::get(
+                aa.window.navigator().as_ref(),
+                &JsValue::from_str("clipboard"),
+            ) {
                 Ok(clip) => match call(&clip, "writeText", &[JsValue::from_str(&href)]) {
                     Ok(p) => await_js(p).await.is_ok(),
                     Err(_) => false,
                 },
                 Err(_) => false,
             };
-            aa.set_text("copyLinkBtn", if ok { "Link copied" } else { "Copy failed" });
+            aa.set_text(
+                "copyLinkBtn",
+                if ok { "Link copied" } else { "Copy failed" },
+            );
             let _ = sleep_ms(1800).await;
             aa.set_text("copyLinkBtn", "Copy link");
         });
