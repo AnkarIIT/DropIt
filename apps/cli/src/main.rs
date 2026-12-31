@@ -7,21 +7,40 @@ use std::time::Instant;
 
 fn usage() -> ! {
     eprintln!(
-        "DropIt CLI\n\n\
+        "DropIt CLI (development transport)\n\n\
+         send/recv use plain TCP without encryption or peer authentication\n\
+         and are gated behind --insecure-dev. bench is loopback-only.\n\n\
          Usage:\n\
-         \x20 dropit send <ip:port> <file-or-dir...>\n\
-         \x20 dropit recv <port> <output-dir>\n\n\
+         \x20 dropit send --insecure-dev <ip:port> <file-or-dir...>\n\
+         \x20 dropit recv --insecure-dev <port> <output-dir>\n\
+         \x20 dropit bench [mib]\n\n\
          Example:\n\
-         \x20 dropit recv 53317 ~/Downloads/dropit\n\
-         \x20 dropit send 192.168.1.5:53317 photo.jpg folder/"
+         \x20 dropit recv --insecure-dev 53317 ~/Downloads/dropit\n\
+         \x20 dropit send --insecure-dev 192.168.1.5:53317 photo.jpg folder/"
+    );
+    std::process::exit(2);
+}
+
+/// The TCP path is plaintext and unauthenticated (ROADMAP Stage 0): refuse
+/// to run it unless the caller explicitly opts in for local development.
+fn refuse_plaintext() -> ! {
+    eprintln!(
+        "error: the CLI transport is plain TCP — no encryption, no peer \
+         authentication (development only).\nPass --insecure-dev to use it \
+         for local development; the secure session protocol lands in Stage 1."
     );
     std::process::exit(2);
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let insecure = all.iter().any(|a| a == "--insecure-dev");
+    let args: Vec<String> = all.into_iter().filter(|a| a != "--insecure-dev").collect();
     match args.first().map(|s| s.as_str()) {
         Some("send") if args.len() >= 3 => {
+            if !insecure {
+                refuse_plaintext();
+            }
             let addr = &args[1];
             let inputs: Vec<PathBuf> = args[2..].iter().map(PathBuf::from).collect();
             eprintln!("connecting to {addr} ...");
@@ -53,13 +72,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             })?;
             eprintln!();
-            println!(
-                "sent {} file(s), {} byte(s)",
-                report.files, report.bytes
-            );
+            println!("sent {} file(s), {} byte(s)", report.files, report.bytes);
             Ok(())
         }
         Some("recv") if args.len() == 3 => {
+            if !insecure {
+                refuse_plaintext();
+            }
             let port: u16 = args[1].parse()?;
             let out_dir = PathBuf::from(&args[2]);
             std::fs::create_dir_all(&out_dir)?;
