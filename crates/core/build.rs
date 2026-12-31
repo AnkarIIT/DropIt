@@ -100,17 +100,17 @@ fn main() {
     run(&mut cmd, &format!("compile {}", cpp_src.display()));
     objects.push(cpp_obj);
 
-    let lib = out_dir.join("libpairdrop_native.a");
+    let lib = out_dir.join("libdropit_native.a");
     let _ = std::fs::remove_file(&lib);
     let mut cmd = Command::new(&ar);
     cmd.arg("rcs").arg(&lib);
     for obj in &objects {
         cmd.arg(obj);
     }
-    run(&mut cmd, "archive libpairdrop_native.a");
+    run(&mut cmd, "archive libdropit_native.a");
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-lib=static=pairdrop_native");
+    println!("cargo:rustc-link-lib=static=dropit_native");
     if with_libdatachannel {
         println!("cargo:rustc-link-lib=datachannel");
     }
