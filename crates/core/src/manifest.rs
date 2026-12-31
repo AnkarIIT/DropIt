@@ -76,7 +76,11 @@ impl Collector {
         let hash = hash_file(disk)?;
         self.files.push((
             disk.to_path_buf(),
-            FileEntry { path: rel, size: meta.len(), blake3: hash },
+            FileEntry {
+                path: rel,
+                size: meta.len(),
+                blake3: hash,
+            },
         ));
         Ok(())
     }
@@ -132,7 +136,10 @@ mod tests {
 
     #[test]
     fn sanitize_accepts_plain_relative_paths() {
-        assert_eq!(sanitize_relpath("a/b.txt").unwrap(), PathBuf::from("a/b.txt"));
+        assert_eq!(
+            sanitize_relpath("a/b.txt").unwrap(),
+            PathBuf::from("a/b.txt")
+        );
         assert_eq!(sanitize_relpath("./a.txt").unwrap(), PathBuf::from("a.txt"));
     }
 
