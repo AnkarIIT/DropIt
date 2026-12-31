@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run(cmd: &mut Command, what: &str) {
-    let out = cmd.output().unwrap_or_else(|e| panic!("failed to run {what}: {e}"));
+    let out = cmd
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run {what}: {e}"));
     if !out.status.success() {
         panic!(
             "{what} failed\nstdout:\n{}\nstderr:\n{}",
@@ -52,24 +54,32 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CXX");
 
     let cc = std::env::var("CC").unwrap_or_else(|_| {
-        if is_windows { "clang".into() } else { "cc".into() }
+        if is_windows {
+            "clang".into()
+        } else {
+            "cc".into()
+        }
     });
     let cxx = std::env::var("CXX").unwrap_or_else(|_| {
-        if is_windows { "clang++".into() } else { "c++".into() }
+        if is_windows {
+            "clang++".into()
+        } else {
+            "c++".into()
+        }
     });
     let ar = std::env::var("AR").unwrap_or_else(|_| {
-        if is_windows { "llvm-ar".into() } else { "ar".into() }
+        if is_windows {
+            "llvm-ar".into()
+        } else {
+            "ar".into()
+        }
     });
-    let with_libdatachannel =
-        std::env::var("PD_WITH_LIBDATACHANNEL").is_ok_and(|v| v == "1");
+    let with_libdatachannel = std::env::var("PD_WITH_LIBDATACHANNEL").is_ok_and(|v| v == "1");
 
     let include = native.join("include");
     let mut objects: Vec<PathBuf> = Vec::new();
 
-    let mut c_sources = vec![
-        native.join("c/framing.c"),
-        native.join("c/crc32c.c"),
-    ];
+    let mut c_sources = vec![native.join("c/framing.c"), native.join("c/crc32c.c")];
     if target.contains("aarch64") {
         c_sources.push(native.join("asm/crc32c_aarch64.s"));
     } else if target.contains("x86_64") || target.contains("i686") || target.contains("i386") {
@@ -78,9 +88,16 @@ fn main() {
     for src in &c_sources {
         let obj = out_dir.join(format!("{}.o", src.file_stem().unwrap().to_string_lossy()));
         let mut cmd = Command::new(&cc);
-        cmd.arg("-O2").arg("-fPIC").arg("-std=c17").arg("-Wall").arg("-Wextra")
+        cmd.arg("-O2")
+            .arg("-fPIC")
+            .arg("-std=c17")
+            .arg("-Wall")
+            .arg("-Wextra")
             .arg(format!("-I{}", include.display()))
-            .arg("-c").arg(src).arg("-o").arg(&obj);
+            .arg("-c")
+            .arg(src)
+            .arg("-o")
+            .arg(&obj);
         run(&mut cmd, &format!("compile {}", src.display()));
         objects.push(obj);
     }
@@ -88,7 +105,11 @@ fn main() {
     let cpp_src = native.join("cpp/webrtc_peer.cpp");
     let cpp_obj = out_dir.join("webrtc_peer.o");
     let mut cmd = Command::new(&cxx);
-    cmd.arg("-O2").arg("-fPIC").arg("-std=c++17").arg("-Wall").arg("-Wextra")
+    cmd.arg("-O2")
+        .arg("-fPIC")
+        .arg("-std=c++17")
+        .arg("-Wall")
+        .arg("-Wextra")
         .arg(format!("-I{}", include.display()));
     if !is_windows {
         cmd.arg("-pthread");
