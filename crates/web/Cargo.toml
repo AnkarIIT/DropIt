@@ -1,6 +1,6 @@
 [package]
-name = "pairdrop-web"
-description = "PairDrop website frontend in Rust, compiled to WebAssembly (no authored JavaScript)"
+name = "dropit-web"
+description = "DropIt website frontend in Rust, compiled to WebAssembly (no authored JavaScript)"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
