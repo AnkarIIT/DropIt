@@ -1,4 +1,4 @@
-# PairDrop
+# DropIt
 
 Send files of any type, any size, and any number of files at once —
 device-to-device, with nothing stored on a server.
@@ -12,7 +12,7 @@ Targets: **Windows, Linux, Android, and the web** (one shared UI).
   DataChannel in 16 KiB chunks with backpressure, so huge files are
   streamed, never loaded into RAM.
 - **Native apps (app ↔ app, same network):** the Rust core streams over
-  TCP today (`pairdrop` CLI below), with a per-chunk CRC-32C and a
+  TCP today (`dropit` CLI below), with a per-chunk CRC-32C and a
   whole-file BLAKE3 check. mDNS discovery and QUIC are Phase 2.
 - **Signalling server:** WebSocket rooms + presence + SDP/ICE relay only.
   It also serves the static website. It never sees file names or contents.
@@ -44,10 +44,10 @@ cargo test --workspace          # core (C/Assembly/C++ FFI + TCP), signalling
 # website frontend (Rust -> WASM; needs wasm-bindgen-cli once:
 #   cargo install wasm-bindgen-cli)
 cargo build --manifest-path crates/web/Cargo.toml --target wasm32-unknown-unknown
-wasm-bindgen --target web --out-dir crates/web/dist --out-name pairdrop_web \
-  crates/web/target/wasm32-unknown-unknown/debug/pairdrop_web.wasm
+wasm-bindgen --target web --out-dir crates/web/dist --out-name dropit_web \
+  crates/web/target/wasm32-unknown-unknown/debug/dropit_web.wasm
 
-cargo run -p pairdrop-signaling # website + signalling on http://127.0.0.1:8080
+cargo run -p dropit-signaling # website + signalling on http://127.0.0.1:8080
 ```
 
 Open the site in two browsers (or two tabs), join the same room code,
@@ -57,9 +57,9 @@ LAN transfer with the native CLI (no server needed):
 
 ```sh
 # receiver:
-cargo run -p pairdrop-cli -- recv 53317 ~/Downloads/pairdrop
+cargo run -p dropit-cli -- recv 53317 ~/Downloads/dropit
 # sender (on the other device):
-cargo run -p pairdrop-cli -- send 192.168.1.5:53317 photo.jpg some-folder/
+cargo run -p dropit-cli -- send 192.168.1.5:53317 photo.jpg some-folder/
 ```
 
 ## Status (Phase 1)
@@ -70,7 +70,7 @@ cargo run -p pairdrop-cli -- send 192.168.1.5:53317 photo.jpg some-folder/
 - [x] Apple-inspired radar UI: orbiting device avatars, light/dark themes, spring animations, tap-to-share, search-to-filter, progress ring on the center avatar
 - [x] Native CLI LAN transfer (multiple files/folders, BLAKE3-verified)
 - [x] Chunk-level resume: interrupted transfers pick up at the last flushed
-      offset (`<dir>/.pairdrop/` state), streamed hashing (no upfront
+      offset (`<dir>/.dropit/` state), streamed hashing (no upfront
       full-folder hash delay), live progress, OS-CSPRNG pairing codes,
       manifest-anchored integrity, `bench` subcommand (~250 MiB/s loopback)
 - [x] Tauri 2 desktop/Android scaffold (needs `cargo tauri` + platform SDKs; see `apps/tauri/README.md`)
