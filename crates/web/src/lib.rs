@@ -1086,13 +1086,58 @@ fn finish_file(app: &Rc<App>, state: &Rc<RefCell<RecvState>>) {
             }
         };
         let li = a.document.create_element("li").unwrap();
-        let anchor = a.document.create_element("a").unwrap();
-        let a_html = anchor.clone().unchecked_into::<HtmlAnchorElement>();
-        a_html.set_href(&url);
+        li.set_attribute("class", "fade-up").ok();
+        li.set_attribute("style", "--d:.1s").ok();
+        // File name + size
+        let meta_div = a.document.create_element("div").unwrap();
+        meta_div.set_attribute("class", "file-meta").ok();
+        let name_span = a.document.create_element("span").unwrap();
+        name_span.set_attribute("class", "file-name").ok();
         let base = name.rsplit('/').next().unwrap_or(&name);
-        a_html.set_download(base);
-        a_html.set_text_content(Some(&format!("{} ({:.0} bytes)", name, size as f64)));
-        li.append_child(&anchor).ok();
+        name_span.set_text_content(Some(base));
+        let size_span = a.document.create_element("span").unwrap();
+        size_span.set_attribute("class", "file-size").ok();
+        size_span.set_text_content(Some(&format_bytes(size as u64)));
+        meta_div.append_child(&name_span).ok();
+        meta_div.append_child(&size_span).ok();
+        // Actions: download + clear
+        let actions_div = a.document.create_element("div").unwrap();
+        actions_div.set_attribute("class", "file-actions").ok();
+        // Download button
+        let download_btn = a.document.create_element("button").unwrap();
+        download_btn.set_attribute("type", "button").ok();
+        download_btn.set_attribute("class", "icon-btn-sm download-btn").ok();
+        download_btn.set_attribute("aria-label", &format!("Download {}", base)).ok();
+        download_btn.set_attribute("title", "Download").ok();
+        download_btn.set_inner_html(r#"<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>"#);
+        let url_clone = url.clone();
+        let base_clone = base.to_string();
+        let cb = Closure::wrap(Box::new(move |_e: &Event| {
+            let a = web_sys::window().unwrap().document().unwrap().create_element("a").unwrap();
+            let anchor = a.unchecked_into::<HtmlAnchorElement>();
+            anchor.set_href(&url_clone);
+            anchor.set_download(&base_clone);
+            anchor.click();
+        }) as Box<dyn FnMut(&Event)>);
+        download_btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref()).ok();
+        cb.forget();
+        // Clear button
+        let clear_btn = a.document.create_element("button").unwrap();
+        clear_btn.set_attribute("type", "button").ok();
+        clear_btn.set_attribute("class", "icon-btn-sm clear-btn").ok();
+        clear_btn.set_attribute("aria-label", &format!("Remove {}", base)).ok();
+        clear_btn.set_attribute("title", "Remove").ok();
+        clear_btn.set_inner_html(r#"<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>"#);
+        let li_clone = li.clone();
+        let cb2 = Closure::wrap(Box::new(move |_e: &Event| {
+            li_clone.remove();
+        }) as Box<dyn FnMut(&Event)>);
+        clear_btn.add_event_listener_with_callback("click", cb2.as_ref().unchecked_ref()).ok();
+        cb2.forget();
+        actions_div.append_child(&download_btn).ok();
+        actions_div.append_child(&clear_btn).ok();
+        li.append_child(&meta_div).ok();
+        li.append_child(&actions_div).ok();
         a.el("receivedList").append_child(&li).ok();
     });
 }
