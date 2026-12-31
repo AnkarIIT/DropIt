@@ -1,8 +1,8 @@
-/* PairDrop native (C/C++/Assembly) ABI.
+/* DropIt native (C/C++/Assembly) ABI.
  * Rust core links against this header via build.rs. Keep this file free of
  * C++ types so it is usable from C, C++ and Rust FFI unchanged. */
-#ifndef PAIRDROP_H
-#define PAIRDROP_H
+#ifndef DROPIT_H
+#define DROPIT_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -85,4 +85,4 @@ const char *pd_peer_backend_name(pd_peer_t *peer);
 }
 #endif
 
-#endif /* PAIRDROP_H */
+#endif /* DROPIT_H */
