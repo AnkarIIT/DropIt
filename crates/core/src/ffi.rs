@@ -1,4 +1,4 @@
-//! Raw FFI bindings to the native layer declared in native/include/pairdrop.h
+//! Raw FFI bindings to the native layer declared in native/include/dropit.h
 //! (C framing + CRC dispatch, Assembly kernels, C++ peer session).
 
 #![allow(non_camel_case_types)]
