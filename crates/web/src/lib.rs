@@ -15,6 +15,8 @@ use wasm_bindgen::{prelude::*, JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::*;
 
+mod sink;
+
 const CHUNK: usize = 16 * 1024;
 
 const TEMPLATE: &str = r###"
@@ -132,7 +134,6 @@ struct PeerInfo {
 struct RecvFile {
     name: String,
     size: usize,
-    parts: Vec<Vec<u8>>,
     got: usize,
 }
 
@@ -140,6 +141,13 @@ struct RecvState {
     peer_id: String,
     index: i32,
     files: Vec<RecvFile>,
+    /// Disk-backed staging (OPFS); created after the user accepts.
+    sink: RefCell<Option<sink::Sink>>,
+    /// True once staging is ready; bytes arriving earlier are queued.
+    ready: bool,
+    pending: Vec<(usize, Vec<u8>)>,
+    /// Set after a write or digest failure; the session is done.
+    failed: bool,
 }
 
 struct App {
@@ -304,7 +312,7 @@ fn tauri_listen(name: &str, mut handler: impl FnMut(Value) + 'static) {
 }
 
 fn initials(name: &str) -> String {
-    let words: Vec<&str> = name.trim().split_whitespace().collect();
+    let words: Vec<&str> = name.split_whitespace().collect();
     match words.len() {
         0 => "?".to_string(),
         1 => words[0].chars().take(2).collect::<String>().to_uppercase(),
@@ -317,8 +325,7 @@ fn initials(name: &str) -> String {
 }
 
 fn first_name(name: &str) -> String {
-    name.trim()
-        .split_whitespace()
+    name.split_whitespace()
         .next()
         .unwrap_or("there")
         .to_string()
@@ -880,6 +887,7 @@ async fn send_files(app: &Rc<App>) {
                 &json!({ "t": "file", "id": id, "index": i }).to_string(),
             );
             let size = file.size() as u64;
+            let mut hasher = blake3::Hasher::new();
             let mut off: u64 = 0;
             while off < size {
                 if *app.cancel_requested.borrow() {
@@ -895,6 +903,7 @@ async fn send_files(app: &Rc<App>) {
                     .await
                     .map_err(|e| format!("{e:?}"))?;
                 let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                hasher.update(&bytes);
                 sent += bytes.len() as u64;
                 dc_send_bytes(&dc, &bytes);
                 set_progress(
@@ -906,7 +915,7 @@ async fn send_files(app: &Rc<App>) {
                     }),
                     Some(&format!(
                         "Sending to {peer_name}, {}%",
-                        if total == 0 { 100 } else { sent * 100 / total }
+                        (sent * 100).checked_div(total).unwrap_or(100)
                     )),
                 );
                 wait_drain(&dc).await;
@@ -914,7 +923,13 @@ async fn send_files(app: &Rc<App>) {
             }
             dc_send_str(
                 &dc,
-                &json!({ "t": "file_end", "id": id, "index": i }).to_string(),
+                &json!({
+                    "t": "file_end",
+                    "id": id,
+                    "index": i,
+                    "blake3": hasher.finalize().to_hex().to_string()
+                })
+                .to_string(),
             );
         }
         dc_send_str(&dc, &json!({ "t": "done", "id": id }).to_string());
@@ -930,35 +945,154 @@ async fn send_files(app: &Rc<App>) {
     }
 }
 
-fn finish_file(app: &Rc<App>, state: &RecvState) {
-    if state.index < 0 {
+/// Check browser storage, then open the OPFS staging area for an accepted
+/// offer. Bytes arriving while staging initialises are queued in the
+/// receive state and drained in order once it is ready.
+fn start_staging(app: &Rc<App>, state: &Rc<RefCell<RecvState>>, key: &str, id: &str) {
+    let total: u64 = state.borrow().files.iter().map(|f| f.size as u64).sum();
+    let a = app.clone();
+    let st = state.clone();
+    let key2 = key.to_string();
+    let id2 = id.to_string();
+    spawn_local(async move {
+        if let Ok((usage, quota)) = sink::storage_estimate().await {
+            if quota > 0.0 && usage + total as f64 > quota * 0.95 {
+                fail_receive(
+                    &a,
+                    &st,
+                    &key2,
+                    &format!(
+                        "not enough browser storage for {} ({} used of {})",
+                        format_bytes(total),
+                        format_bytes(usage as u64),
+                        format_bytes(quota as u64)
+                    ),
+                );
+                return;
+            }
+        }
+        let names: Vec<String> = st.borrow().files.iter().map(|f| f.name.clone()).collect();
+        match sink::Sink::open(&id2, &names).await {
+            Ok(s) => {
+                *st.borrow_mut().sink.borrow_mut() = Some(s);
+                st.borrow_mut().ready = true;
+                let queued = {
+                    let mut guard = st.borrow_mut();
+                    std::mem::take(&mut guard.pending)
+                };
+                for (idx, bytes) in queued {
+                    if let Err(e) = store_chunk(&st, idx, &bytes) {
+                        fail_receive(&a, &st, &key2, &e);
+                        return;
+                    }
+                }
+            }
+            Err(e) => {
+                fail_receive(
+                    &a,
+                    &st,
+                    &key2,
+                    &format!("could not open browser storage: {e}"),
+                );
+            }
+        }
+    });
+}
+
+/// Write one chunk into the staged file for `idx`. Marks the state failed
+/// and returns Err when the write cannot be persisted.
+fn store_chunk(state: &Rc<RefCell<RecvState>>, idx: usize, bytes: &[u8]) -> Result<(), String> {
+    let mut st = state.borrow_mut();
+    // Re-borrow as a plain &mut so disjoint fields (files vs sink) work.
+    let st = &mut *st;
+    if st.failed {
+        return Ok(());
+    }
+    let Some(meta) = st.files.get_mut(idx) else {
+        return Ok(());
+    };
+    if meta.got >= meta.size {
+        return Ok(());
+    }
+    let offset = meta.got as u64;
+    let name = meta.name.clone();
+    let res = st
+        .sink
+        .borrow_mut()
+        .as_mut()
+        .and_then(|s| s.get_mut(&name))
+        .map(|sf| sf.write(offset, bytes));
+    match res {
+        Some(Ok(())) => {
+            meta.got += bytes.len();
+            Ok(())
+        }
+        Some(Err(e)) => {
+            st.failed = true;
+            Err(e)
+        }
+        None => {
+            st.failed = true;
+            Err("staging area missing".into())
+        }
+    }
+}
+
+/// Abort a failed receive: mark the state, tell the peer to stop, and
+/// surface a plain-language error.
+fn fail_receive(app: &Rc<App>, state: &Rc<RefCell<RecvState>>, key: &str, msg: &str) {
+    state.borrow_mut().failed = true;
+    if let Some((peer_id, id)) = key.split_once(':') {
+        if let Some(dc) = app.channels.borrow().get(peer_id) {
+            dc_send_str(dc, &json!({ "t": "cancel", "id": id }).to_string());
+        }
+    }
+    app.incoming.borrow_mut().remove(key);
+    set_progress(app, None, Some(&format!("Receive failed: {msg}")));
+}
+
+/// Turn a verified staged file into a download link. The File handle is
+/// disk-backed, so huge files do not need a second copy in memory.
+fn finish_file(app: &Rc<App>, state: &Rc<RefCell<RecvState>>) {
+    let idx = state.borrow().index;
+    if idx < 0 {
         return;
     }
-    let Some(meta) = state.files.get(state.index as usize) else {
-        return;
+    let idx = idx as usize;
+    let (name, size, file_handle) = {
+        let st = state.borrow();
+        let Some(meta) = st.files.get(idx) else {
+            return;
+        };
+        let sink_ref = st.sink.borrow();
+        let Some(sf) = sink_ref.as_ref().and_then(|s| s.get(&meta.name)) else {
+            return;
+        };
+        (meta.name.clone(), meta.size, sf.file_handle.clone())
     };
-    let arr = js_sys::Array::new();
-    for part in &meta.parts {
-        arr.push(&js_sys::Uint8Array::from(part.as_slice()));
-    }
-    let Ok(blob) = Blob::new_with_u8_array_sequence(&arr) else {
-        return;
-    };
-    let Ok(url) = Url::create_object_url_with_blob(&blob) else {
-        return;
-    };
-    let li = app.document.create_element("li").unwrap();
-    let a = app.document.create_element("a").unwrap();
-    let a_html = a.clone().unchecked_into::<HtmlAnchorElement>();
-    a_html.set_href(&url);
-    let base = meta.name.rsplit('/').next().unwrap_or(&meta.name);
-    a_html.set_download(base);
-    a_html.set_text_content(Some(&format!(
-        "{} ({:.0} bytes)",
-        meta.name, meta.size as f64
-    )));
-    li.append_child(&a).ok();
-    app.el("receivedList").append_child(&li).ok();
+    let a = app.clone();
+    spawn_local(async move {
+        let url = match sink::object_url(&file_handle).await {
+            Ok(u) => u,
+            Err(e) => {
+                set_progress(
+                    &a,
+                    None,
+                    Some(&format!("Could not open received file: {e}")),
+                );
+                return;
+            }
+        };
+        let li = a.document.create_element("li").unwrap();
+        let anchor = a.document.create_element("a").unwrap();
+        let a_html = anchor.clone().unchecked_into::<HtmlAnchorElement>();
+        a_html.set_href(&url);
+        let base = name.rsplit('/').next().unwrap_or(&name);
+        a_html.set_download(base);
+        a_html.set_text_content(Some(&format!("{} ({:.0} bytes)", name, size as f64)));
+        li.append_child(&anchor).ok();
+        a.el("receivedList").append_child(&li).ok();
+    });
 }
 
 fn receive_progress(state: &RecvState) -> f64 {
@@ -1118,6 +1252,10 @@ fn respond_to_offer(app: &Rc<App>, accept: bool) {
     if accept {
         let display = peer_display(app, &peer_id);
         set_progress(app, Some(0.0), Some(&format!("Receiving from {display}…")));
+        let key = format!("{peer_id}:{id}");
+        if let Some(state) = app.incoming.borrow().get(&key).cloned() {
+            start_staging(app, &state, &key, &id);
+        }
     } else {
         app.incoming.borrow_mut().remove(&format!("{peer_id}:{id}"));
         set_progress(app, None, Some("Declined incoming files"));
@@ -1157,28 +1295,33 @@ fn on_binary(app: &Rc<App>, peer_id: &str, bytes: &[u8]) {
     let found = app
         .incoming
         .borrow()
-        .values()
-        .find(|s| s.borrow().index >= 0 && s.borrow().peer_id == peer_id)
-        .cloned();
-    let Some(state) = found else { return };
-    let (progress, label_name) = {
-        let mut st = state.borrow_mut();
-        let idx = st.index as usize;
-        if idx >= st.files.len() {
+        .iter()
+        .find(|(_, s)| s.borrow().index >= 0 && s.borrow().peer_id == peer_id)
+        .map(|(k, s)| (k.clone(), s.clone()));
+    let Some((key, state)) = found else { return };
+    if state.borrow().failed {
+        return;
+    }
+    let idx = state.borrow().index as usize;
+    if idx >= state.borrow().files.len() {
+        return;
+    }
+    if !state.borrow().ready {
+        // Staging is still initialising; queue until it drains in order.
+        state.borrow_mut().pending.push((idx, bytes.to_vec()));
+        return;
+    }
+    let progress = match store_chunk(&state, idx, bytes) {
+        Ok(()) => receive_progress(&state.borrow()),
+        Err(e) => {
+            fail_receive(app, &state, &key, &e);
             return;
         }
-        let meta = &mut st.files[idx];
-        if meta.got < meta.size {
-            meta.parts.push(bytes.to_vec());
-            meta.got += bytes.len();
-        }
-        let p = receive_progress(&st);
-        (p, peer_id.to_string())
     };
     let display = app
         .peers
         .borrow()
-        .get(&label_name)
+        .get(peer_id)
         .map(|p| {
             if p.name.is_empty() {
                 p.id.clone()
@@ -1186,7 +1329,7 @@ fn on_binary(app: &Rc<App>, peer_id: &str, bytes: &[u8]) {
                 p.name.clone()
             }
         })
-        .unwrap_or(label_name);
+        .unwrap_or_else(|| peer_id.to_string());
     set_progress(
         app,
         Some(progress),
@@ -1218,7 +1361,6 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
                                 .unwrap_or("file")
                                 .to_string(),
                             size: f.get("size").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-                            parts: Vec::new(),
                             got: 0,
                         })
                         .collect()
@@ -1228,6 +1370,10 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
                 peer_id: peer_id.to_string(),
                 index: -1,
                 files,
+                sink: RefCell::new(None),
+                ready: false,
+                pending: Vec::new(),
+                failed: false,
             }));
             app.incoming
                 .borrow_mut()
@@ -1255,12 +1401,52 @@ fn on_control(app: &Rc<App>, peer_id: &str, msg: &Value) {
             }
         }
         "file_end" => {
-            if let Some(state) = app.incoming.borrow().get(&format!("{peer_id}:{id}")) {
-                let snapshot = state.borrow();
-                finish_file(app, &snapshot);
+            let key = format!("{peer_id}:{id}");
+            let Some(state) = app.incoming.borrow().get(&key).cloned() else {
+                return;
+            };
+            let claimed = msg
+                .get("blake3")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let idx = state.borrow().index;
+            if idx < 0 {
+                return;
             }
+            let idx = idx as usize;
+            let result = {
+                let st = state.borrow();
+                let name = st.files.get(idx).map(|m| m.name.clone());
+                match name {
+                    Some(name) => {
+                        let mut sink_ref = st.sink.borrow_mut();
+                        let staged = sink_ref.as_mut().and_then(|s| s.get_mut(&name));
+                        match staged {
+                            Some(sf) => {
+                                if !claimed.is_empty() && claimed != sf.digest() {
+                                    Err(format!("{name} failed the digest check"))
+                                } else {
+                                    sf.flush_close()
+                                }
+                            }
+                            None => Err("file_end arrived without staged data".into()),
+                        }
+                    }
+                    None => Err("file_end with a bad file index".into()),
+                }
+            };
+            if let Err(e) = result {
+                fail_receive(app, &state, &key, &e);
+                return;
+            }
+            finish_file(app, &state);
         }
         "cancel" => {
+            if *app.transferring.borrow() {
+                // The peer stopped: unwind our own send loop too.
+                *app.cancel_requested.borrow_mut() = true;
+            }
             app.incoming.borrow_mut().remove(&format!("{peer_id}:{id}"));
             let mine = matches!(app.pending_offer.borrow().as_ref(), Some((p, i)) if p == peer_id && i == &id);
             if mine {
@@ -1631,7 +1817,6 @@ fn setup_native(app: &Rc<App>) {
                                 .unwrap_or("file")
                                 .to_string(),
                             size: f.get("size").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-                            parts: Vec::new(),
                             got: 0,
                         })
                         .collect()
