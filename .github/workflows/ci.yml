@@ -42,6 +42,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/web -> target
+      - name: Clippy
+        run: cargo clippy --manifest-path crates/web/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - name: Build wasm
         run: cargo build --manifest-path crates/web/Cargo.toml --target wasm32-unknown-unknown
       - name: Install wasm-bindgen-cli
