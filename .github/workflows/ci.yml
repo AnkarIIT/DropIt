@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Format, lint, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path crates/web/Cargo.toml --check
+          cargo fmt --manifest-path apps/tauri/Cargo.toml --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace
+
+  wasm:
+    name: WASM frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/web -> target
+      - name: Build wasm
+        run: cargo build --manifest-path crates/web/Cargo.toml --target wasm32-unknown-unknown
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --locked --version '^0.2'
+      - name: Generate dist bundle
+        run: wasm-bindgen --target web --out-dir crates/web/dist --out-name dropit_web crates/web/target/wasm32-unknown-unknown/debug/dropit_web.wasm
+
+  tauri:
+    name: Desktop shell check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/tauri -> target
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Stub frontend dist (the wasm job builds the real bundle)
+        run: |
+          mkdir -p crates/web/dist
+          printf '<!doctype html><title>ci stub</title>' > crates/web/dist/index.html
+      - name: Check
+        run: cargo check --manifest-path apps/tauri/Cargo.toml
