@@ -1,18 +1,19 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "pairdrop",
+  "productName": "dropit",
   "version": "0.1.0",
-  "identifier": "app.pairdrop.desktop",
+  "identifier": "app.dropit.desktop",
   "build": {
     "frontendDist": "../../crates/web/dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "cargo build --manifest-path ../crates/web/Cargo.toml --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../crates/web/dist --out-name pairdrop_web ../crates/web/target/wasm32-unknown-unknown/debug/pairdrop_web.wasm && python3 -m http.server 5173 --directory ../crates/web/dist",
-    "beforeBuildCommand": "cargo build --release --manifest-path ../crates/web/Cargo.toml --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../crates/web/dist --out-name pairdrop_web ../crates/web/target/wasm32-unknown-unknown/release/pairdrop_web.wasm"
+    "beforeDevCommand": "cargo build --manifest-path ../crates/web/Cargo.toml --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../crates/web/dist --out-name dropit_web ../crates/web/target/wasm32-unknown-unknown/debug/dropit_web.wasm && python3 -m http.server 5173 --directory ../crates/web/dist",
+    "beforeBuildCommand": "cargo build --release --manifest-path ../crates/web/Cargo.toml --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../crates/web/dist --out-name dropit_web ../crates/web/target/wasm32-unknown-unknown/release/dropit_web.wasm"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
-        "title": "PairDrop",
+        "title": "DropIt",
         "width": 720,
         "height": 860,
         "minWidth": 340,
