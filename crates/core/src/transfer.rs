@@ -227,7 +227,10 @@ pub fn send_stream_with_progress<S: Read + Write>(
         return Err(err("receiver cancelled the transfer"));
     }
     if resp.typ != F_RESPONSE {
-        return Err(err(format!("expected RESPONSE, got frame type {}", resp.typ)));
+        return Err(err(format!(
+            "expected RESPONSE, got frame type {}",
+            resp.typ
+        )));
     }
     let reply: AcceptReply = serde_json::from_slice(&payload)?;
     if reply.verdict != "ACCEPT" {
@@ -239,7 +242,13 @@ pub fn send_stream_with_progress<S: Read + Write>(
     let resume = reply.resume;
     let already: u64 = match &resume {
         Some(rp) => {
-            manifest.files.iter().take(rp.file).map(|f| f.size).sum::<u64>() + rp.offset
+            manifest
+                .files
+                .iter()
+                .take(rp.file)
+                .map(|f| f.size)
+                .sum::<u64>()
+                + rp.offset
         }
         None => 0,
     };
@@ -311,7 +320,10 @@ pub fn send_stream_with_progress<S: Read + Write>(
             });
         }
         if file_bytes != entry.size {
-            return Err(err(format!("file changed size during transfer: {}", entry.path)));
+            return Err(err(format!(
+                "file changed size during transfer: {}",
+                entry.path
+            )));
         }
         write_frame(
             stream,
@@ -338,9 +350,14 @@ pub fn send_stream_with_progress<S: Read + Write>(
     }
     let verdict = String::from_utf8_lossy(&payload).into_owned();
     if verdict != "OK" {
-        return Err(err(format!("receiver did not verify the transfer ({verdict:?})")));
+        return Err(err(format!(
+            "receiver did not verify the transfer ({verdict:?})"
+        )));
     }
-    Ok(TransferReport { files: manifest.files.len(), bytes: total })
+    Ok(TransferReport {
+        files: manifest.files.len(),
+        bytes: total,
+    })
 }
 
 /// Receive one transfer over a connected stream into `out_dir`.
@@ -391,7 +408,10 @@ fn recv_stream_inner<S: Read + Write>(
 ) -> Result<TransferReport> {
     let (header, payload) = read_frame(stream)?;
     if header.typ != F_MANIFEST {
-        return Err(err(format!("expected MANIFEST, got frame type {}", header.typ)));
+        return Err(err(format!(
+            "expected MANIFEST, got frame type {}",
+            header.typ
+        )));
     }
     let transfer_id = header.transfer_id;
     let manifest: Manifest = serde_json::from_slice(&payload)?;
@@ -422,16 +442,31 @@ fn recv_stream_inner<S: Read + Write>(
             .iter()
             .enumerate()
             .find(|(_, fp)| fp.received < fp.size)
-            .map(|(i, fp)| ResumePoint { file: i, offset: fp.received })
+            .map(|(i, fp)| ResumePoint {
+                file: i,
+                offset: fp.received,
+            })
     });
     let pre_done: usize = resume.as_ref().map(|rp| rp.file).unwrap_or(0);
 
     if !accept(&manifest) {
-        let reply = AcceptReply { verdict: "REJECT".into(), resume: None };
-        write_frame(stream, F_RESPONSE, transfer_id, 0, serde_json::to_string(&reply)?.as_bytes())?;
+        let reply = AcceptReply {
+            verdict: "REJECT".into(),
+            resume: None,
+        };
+        write_frame(
+            stream,
+            F_RESPONSE,
+            transfer_id,
+            0,
+            serde_json::to_string(&reply)?.as_bytes(),
+        )?;
         return Err(err("rejected by user"));
     }
-    let reply = AcceptReply { verdict: "ACCEPT".into(), resume: resume.clone() };
+    let reply = AcceptReply {
+        verdict: "ACCEPT".into(),
+        resume: resume.clone(),
+    };
     write_frame(
         stream,
         F_RESPONSE,
@@ -447,14 +482,21 @@ fn recv_stream_inner<S: Read + Write>(
         None => manifest
             .files
             .iter()
-            .map(|e| FileProgress { path: e.path.clone(), size: e.size, received: 0 })
+            .map(|e| FileProgress {
+                path: e.path.clone(),
+                size: e.size,
+                received: 0,
+            })
             .collect(),
     };
 
     let total = manifest.total_bytes();
     let mut writer: Option<File> = None;
     let mut hasher = blake3::Hasher::new();
-    let mut report = TransferReport { files: pre_done, bytes: 0 };
+    let mut report = TransferReport {
+        files: pre_done,
+        bytes: 0,
+    };
     let mut failed_files: Vec<String> = Vec::new();
     let mut cur_index: Option<usize> = None;
     let mut since_flush: u64 = 0;
@@ -524,7 +566,9 @@ fn recv_stream_inner<S: Read + Write>(
                 let _ = start.size;
             }
             F_CHUNK => {
-                let file = writer.as_mut().ok_or_else(|| err("CHUNK before FILE_START"))?;
+                let file = writer
+                    .as_mut()
+                    .ok_or_else(|| err("CHUNK before FILE_START"))?;
                 file.write_all(&payload)?;
                 hasher.update(&payload);
                 report.bytes += payload.len() as u64;
@@ -543,11 +587,13 @@ fn recv_stream_inner<S: Read + Write>(
             F_FILE_END => {
                 let end: FileEnd = serde_json::from_slice(&payload)?;
                 let digest = hasher.finalize().to_hex().to_string();
-                let index = cur_index.take().ok_or_else(|| err("FILE_END before FILE_START"))?;
+                let index = cur_index
+                    .take()
+                    .ok_or_else(|| err("FILE_END before FILE_START"))?;
                 writer = None; // drop the handle: userspace buffers flushed
-                // The stream's verdict must match what the sender claimed in
-                // this frame AND (when the manifest carries a pre-commitment)
-                // what the manifest promised.
+                               // The stream's verdict must match what the sender claimed in
+                               // this frame AND (when the manifest carries a pre-commitment)
+                               // what the manifest promised.
                 let manifest_hash = manifest
                     .files
                     .get(index)
@@ -591,7 +637,11 @@ fn recv_stream_inner<S: Read + Write>(
         }
     }
 
-    let verdict: &[u8] = if failed_files.is_empty() { b"OK" } else { b"FAIL" };
+    let verdict: &[u8] = if failed_files.is_empty() {
+        b"OK"
+    } else {
+        b"FAIL"
+    };
     write_frame(stream, F_RESPONSE, transfer_id, u32::MAX, verdict)?;
     if !failed_files.is_empty() {
         return Err(err(format!(
@@ -604,7 +654,10 @@ fn recv_stream_inner<S: Read + Write>(
 }
 
 fn flush_state(state_path: &Path, id: &str, files: &[FileProgress]) -> Result<()> {
-    let state = ResumeState { id: id.to_string(), files: files.to_vec() };
+    let state = ResumeState {
+        id: id.to_string(),
+        files: files.to_vec(),
+    };
     let tmp = state_path.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec(&state)?)?;
     std::fs::rename(&tmp, state_path)?;
@@ -660,7 +713,9 @@ mod tests {
     }
 
     fn fill(path: &Path, len: usize, seed: u8) -> Vec<u8> {
-        let data: Vec<u8> = (0..len).map(|i| (i as u64).wrapping_mul(seed as u64 | 1) as u8).collect();
+        let data: Vec<u8> = (0..len)
+            .map(|i| (i as u64).wrapping_mul(seed as u64 | 1) as u8)
+            .collect();
         std::fs::write(path, &data).unwrap();
         data
     }
@@ -758,9 +813,12 @@ mod tests {
                 F_FILE_END,
                 tid,
                 3,
-                serde_json::to_string(&FileEnd { index: 0, blake3: claimed })
-                    .unwrap()
-                    .as_bytes(),
+                serde_json::to_string(&FileEnd {
+                    index: 0,
+                    blake3: claimed,
+                })
+                .unwrap()
+                .as_bytes(),
             )
             .unwrap();
             write_frame(&mut stream, F_END, tid, 4, b"").unwrap();
@@ -774,10 +832,7 @@ mod tests {
         server.join().unwrap();
         let msg = result.unwrap_err().to_string();
         assert!(msg.contains("f.txt"), "error should name the file: {msg}");
-        assert!(
-            !dst.join("f.txt").exists(),
-            "corrupt file was kept on disk"
-        );
+        assert!(!dst.join("f.txt").exists(), "corrupt file was kept on disk");
     }
 
     #[test]
@@ -799,7 +854,7 @@ mod tests {
         });
 
         let mut stream = TcpStream::connect(addr).unwrap();
-        let result = send_stream(&mut stream, &[src.clone()]);
+        let result = send_stream(&mut stream, std::slice::from_ref(&src));
         server.join().unwrap();
         let msg = result.unwrap_err().to_string();
         assert!(
@@ -872,6 +927,7 @@ mod tests {
         let mut stream2 = TcpStream::connect(addr2).unwrap();
         let report = recv_stream(&mut stream2, &dst, &|_| true).unwrap();
         server2.join().unwrap();
+        assert_eq!(report.files, 1);
         assert_eq!(std::fs::read(dst.join("src/big.bin")).unwrap(), expected);
         assert!(
             !state_path.exists(),
@@ -991,13 +1047,19 @@ mod tests {
         let result = recv_stream(&mut { s1 }, &dst, &|_| true);
         server1.join().unwrap();
         // The interrupted session must fail, but keep resumable state.
-        assert!(result.is_err(), "session 1 should end with a connection error");
+        assert!(
+            result.is_err(),
+            "session 1 should end with a connection error"
+        );
         let state = std::fs::read(dst.join(STATE_DIR).join(format!("{id:08x}.json"))).unwrap();
         let saved: ResumeState = serde_json::from_slice(&state).unwrap();
-        assert_eq!(saved.files[0].received, a_expected.len() as u64, "file 0 complete");
         assert_eq!(
-            saved.files[1].received,
-            mib as u64,
+            saved.files[0].received,
+            a_expected.len() as u64,
+            "file 0 complete"
+        );
+        assert_eq!(
+            saved.files[1].received, mib as u64,
             "file 1 partial progress persisted at the 1 MiB flush cadence"
         );
 
