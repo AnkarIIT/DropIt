@@ -7,13 +7,13 @@ use std::time::Instant;
 
 fn usage() -> ! {
     eprintln!(
-        "PairDrop CLI\n\n\
+        "DropIt CLI\n\n\
          Usage:\n\
-         \x20 pairdrop send <ip:port> <file-or-dir...>\n\
-         \x20 pairdrop recv <port> <output-dir>\n\n\
+         \x20 dropit send <ip:port> <file-or-dir...>\n\
+         \x20 dropit recv <port> <output-dir>\n\n\
          Example:\n\
-         \x20 pairdrop recv 53317 ~/Downloads/pairdrop\n\
-         \x20 pairdrop send 192.168.1.5:53317 photo.jpg folder/"
+         \x20 dropit recv 53317 ~/Downloads/dropit\n\
+         \x20 dropit send 192.168.1.5:53317 photo.jpg folder/"
     );
     std::process::exit(2);
 }
@@ -28,7 +28,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut stream = TcpStream::connect(addr)?;
             let start = Instant::now();
             let last_ms = Cell::new(0u128);
-            let report = pairdrop_core::send_stream_with_progress(&mut stream, &inputs, &|p| {
+            let report = dropit_core::send_stream_with_progress(&mut stream, &inputs, &|p| {
                 let ms = start.elapsed().as_millis();
                 if ms.saturating_sub(last_ms.get()) >= 100 || p.bytes >= p.total {
                     last_ms.set(ms);
@@ -69,7 +69,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("connection from {peer}");
             let start = Instant::now();
             let last_ms = Cell::new(0u128);
-            let report = pairdrop_core::recv_stream_with_progress(
+            let report = dropit_core::recv_stream_with_progress(
                 &mut stream,
                 &out_dir,
                 &|manifest| {
@@ -117,7 +117,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Some(s) => s.parse()?,
                 None => 64,
             };
-            let dir = std::env::temp_dir().join(format!("pairdrop-bench-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("dropit-bench-{}", std::process::id()));
             assert!(
                 dir.starts_with(std::env::temp_dir()),
                 "bench dir must live under the temp dir"
@@ -146,11 +146,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let recv_dir = dir.join("dst");
             let handle = std::thread::spawn(move || {
                 let (mut stream, _) = listener.accept().unwrap();
-                pairdrop_core::recv_stream(&mut stream, &recv_dir, &|_| true).unwrap();
+                dropit_core::recv_stream(&mut stream, &recv_dir, &|_| true).unwrap();
             });
             let mut stream = TcpStream::connect(addr)?;
             let start = Instant::now();
-            let report = pairdrop_core::send_stream(&mut stream, &[blob])?;
+            let report = dropit_core::send_stream(&mut stream, &[blob])?;
             let secs = start.elapsed().as_secs_f64();
             handle.join().unwrap();
             println!(
