@@ -1,4 +1,4 @@
-//! PairDrop website frontend, written entirely in Rust and compiled to
+//! DropIt website frontend, written entirely in Rust and compiled to
 //! WebAssembly. The page markup below is a template string owned by this
 //! crate; the stylesheet is crates/web/style.css, embedded by the Rust
 //! signalling server and copied into dist/ by this crate's build.rs
@@ -52,6 +52,18 @@ const TEMPLATE: &str = r###"
     <span id="centerHint">Join a room to see devices</span>
   </button>
   <button id="cancelBtn" type="button" class="ghost-btn cancel-transfer" hidden>Cancel transfer</button>
+  <div class="native-row fade-up" style="--d:.44s" id="nativeRow" hidden>
+    <div class="native-head">
+      <strong>Receive on this device</strong>
+      <span class="native-sub">LAN transfers run device-to-device over TCP, with resume.</span>
+    </div>
+    <div class="native-controls">
+      <label class="native-port">Port <input id="nativePort" type="number" value="53317" min="1" max="65535" /></label>
+      <button id="nativeRecvBtn" type="button" class="primary-btn">Listen</button>
+      <button id="nativeStopBtn" type="button" class="ghost-btn" hidden>Stop</button>
+    </div>
+    <p id="nativeStatus" class="status" role="status">Native mode off</p>
+  </div>
   <div class="invite-row" id="inviteRow" hidden>
     <p>No devices nearby yet. Anyone with this link joins your room.</p>
     <div class="invite-actions">
@@ -78,7 +90,7 @@ const TEMPLATE: &str = r###"
   <div class="sheet-backdrop" id="setupBackdrop" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
     <div class="sheet">
       <div class="sheet-handle"></div>
-      <h2 id="setupTitle">PairDrop</h2>
+      <h2 id="setupTitle">DropIt</h2>
       <p class="sheet-sub">Join a room to see nearby devices. Files go directly
         device-to-device. Nothing is stored on a server.</p>
       <label>Your name <input id="setupName" type="text" placeholder="e.g. James" /></label>
@@ -149,6 +161,8 @@ struct App {
     cancel_requested: RefCell<bool>,
     drag_depth: RefCell<i32>,
     peer_els: RefCell<HashMap<String, Element>>,
+    native_busy: RefCell<bool>,
+    native_offering: RefCell<bool>,
 }
 
 impl App {
@@ -214,6 +228,72 @@ fn json_to_js(v: &serde_json::Value) -> JsValue {
     js_sys::JSON::parse(&v.to_string()).unwrap_or(JsValue::NULL)
 }
 
+/// The Tauri global object, present only inside the desktop/Android shell
+/// (enabled by `withGlobalTauri` in tauri.conf.json).
+fn tauri_global() -> Option<JsValue> {
+    let t = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("__TAURI__")).ok()?;
+    if t.is_undefined() || t.is_null() {
+        None
+    } else {
+        Some(t)
+    }
+}
+
+fn tauri_prop(obj: &JsValue, name: &str) -> Option<JsValue> {
+    js_sys::Reflect::get(obj, &JsValue::from_str(name)).ok()
+}
+
+fn js_err_to_string(e: &JsValue) -> String {
+    if let Some(s) = e.as_string() {
+        return s;
+    }
+    js_sys::JSON::stringify(e)
+        .ok()
+        .and_then(|s| s.as_string())
+        .unwrap_or_else(|| format!("{e:?}"))
+}
+
+/// Invoke a Tauri command; the returned promise rejects with the error.
+async fn tauri_invoke(cmd: &str, payload: Value) -> Result<JsValue, String> {
+    let tauri = tauri_global().ok_or("not running inside the DropIt app")?;
+    let core = tauri_prop(&tauri, "core").ok_or("Tauri core API missing")?;
+    let invoke = tauri_prop(&core, "invoke")
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+        .ok_or("Tauri invoke missing")?;
+    let args = js_sys::Array::new();
+    args.push(&JsValue::from_str(cmd));
+    args.push(&json_to_js(&payload));
+    let promise = invoke
+        .apply(&JsValue::NULL, &args)
+        .map_err(|e| js_err_to_string(&e))?;
+    await_js(promise).await.map_err(|e| js_err_to_string(&e))
+}
+
+/// Subscribe to a Tauri event; the handler receives the emitted JSON.
+fn tauri_listen(name: &str, mut handler: impl FnMut(Value) + 'static) {
+    let Some(tauri) = tauri_global() else { return };
+    let Some(event) = tauri_prop(&tauri, "event") else { return };
+    let Some(listen) = tauri_prop(&event, "listen")
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+    else {
+        return;
+    };
+    let cb = Closure::wrap(Box::new(move |e: JsValue| {
+        let payload = tauri_prop(&e, "payload").unwrap_or(JsValue::NULL);
+        let val = js_sys::JSON::stringify(&payload)
+            .ok()
+            .and_then(|s| s.as_string())
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or(Value::Null);
+        handler(val);
+    }) as Box<dyn FnMut(JsValue)>);
+    let args = js_sys::Array::new();
+    args.push(&JsValue::from_str(name));
+    args.push(cb.as_ref());
+    let _ = listen.apply(&JsValue::NULL, &args);
+    cb.forget();
+}
+
 fn initials(name: &str) -> String {
     let words: Vec<&str> = name.trim().split_whitespace().collect();
     match words.len() {
@@ -276,7 +356,7 @@ fn apply_theme(app: &Rc<App>, theme: &str, persist: bool) {
     let _ = app.el("themeLight").class_list().toggle_with_force("active", theme == "light");
     let _ = app.el("themeDark").class_list().toggle_with_force("active", theme == "dark");
     if persist {
-        storage_set("pairdrop-theme", theme);
+        storage_set("dropit-theme", theme);
     }
 }
 
@@ -532,7 +612,7 @@ fn ensure_peer(app: &Rc<App>, peer_id: &str, initiator: bool) -> RtcPeerConnecti
     }
 
     if initiator {
-        let dc = pc.create_data_channel("pairdrop");
+        let dc = pc.create_data_channel("dropit");
         bind_channel(app, peer_id, dc);
         let a = app.clone();
         let pid = peer_id.to_string();
@@ -857,6 +937,19 @@ fn hide_receive_prompt(app: &Rc<App>) {
 fn respond_to_offer(app: &Rc<App>, accept: bool) {
     let Some((peer_id, id)) = app.pending_offer.borrow_mut().take() else { return };
     hide_receive_prompt(app);
+    if *app.native_offering.borrow() {
+        // The decision goes to the native shell instead of a data channel.
+        *app.native_offering.borrow_mut() = false;
+        spawn_local(async move {
+            let _ = tauri_invoke("respond_receive", json!({ "accept": accept })).await;
+        });
+        if accept {
+            set_progress(app, Some(0.0), Some("Receiving…"));
+        } else {
+            set_progress(app, None, Some("Declined incoming files"));
+        }
+        return;
+    }
     if let Some(dc) = app.channels.borrow().get(&peer_id) {
         let t = if accept { "accept" } else { "reject" };
         dc_send_str(dc, &json!({ "t": t, "id": id }).to_string());
@@ -1070,7 +1163,7 @@ fn connect(app: &Rc<App>) {
     let room = app.input_value("setupRoom").trim().to_uppercase();
     let name = app.input_value("setupName").trim().to_string();
     *app.my_name.borrow_mut() = name.clone();
-    storage_set("pairdrop-name", &name);
+    storage_set("dropit-name", &name);
     refresh_identity(app);
     if room.is_empty() {
         app.set_status("Enter a room code, or generate one.");
@@ -1106,7 +1199,7 @@ fn connect(app: &Rc<App>) {
         let cb = Closure::wrap(Box::new(move |_ev: Event| {
             let ws = a.ws.borrow().clone();
             if let Some(ws) = ws {
-                let msg = json!({ "type": "join", "room": room2, "name": if name2.is_empty() { "pairdrop-device" } else { &name2 } });
+                let msg = json!({ "type": "join", "room": room2, "name": if name2.is_empty() { "dropit-device" } else { &name2 } });
                 let _ = ws.send_with_str(&msg.to_string());
             }
             a.set_text("subtitle", &format!("Room {room2}, waiting for devices…"));
@@ -1196,6 +1289,152 @@ fn room_from_hash() -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// Wire the native LAN receive panel. Only runs inside the Tauri shell.
+fn setup_native(app: &Rc<App>) {
+    let _ = app.el("nativeRow").remove_attribute("hidden");
+    app.set_text("nativeStatus", "Native mode: not listening");
+
+    // Prefill the device name from the native shell when we don't have one.
+    {
+        let a = app.clone();
+        spawn_local(async move {
+            if let Ok(v) = tauri_invoke("device_info", json!({})).await {
+                if let Some(s) = v.as_string() {
+                    let name = s.split(" (").next().unwrap_or(&s).trim().to_string();
+                    if !name.is_empty() && a.my_name.borrow().is_empty() {
+                        *a.my_name.borrow_mut() = name.clone();
+                        a.set_input_value("setupName", &name);
+                        storage_set("dropit-name", &name);
+                        refresh_identity(&a);
+                    }
+                }
+            }
+        });
+    }
+
+    bind(app, "nativeRecvBtn", "click", |a, _| {
+        if *a.native_busy.borrow() {
+            return;
+        }
+        let port: u16 = a.input_value("nativePort").parse().unwrap_or(53317);
+        let aa = a.clone();
+        spawn_local(async move {
+            match tauri_invoke("start_receive", json!({ "port": port, "outDir": "" })).await {
+                Ok(v) => {
+                    *aa.native_busy.borrow_mut() = true;
+                    aa.set_disabled("nativeRecvBtn", true);
+                    let _ = aa.el("nativeStopBtn").remove_attribute("hidden");
+                    aa.set_text(
+                        "nativeStatus",
+                        &v.as_string().unwrap_or_else(|| "Listening…".to_string()),
+                    );
+                }
+                Err(e) => aa.set_text("nativeStatus", &format!("Could not listen: {e}")),
+            }
+        });
+    });
+    bind(app, "nativeStopBtn", "click", |a, _| {
+        let aa = a.clone();
+        spawn_local(async move {
+            if let Err(e) = tauri_invoke("stop_receive", json!({})).await {
+                aa.set_text("nativeStatus", &format!("Stop failed: {e}"));
+                return;
+            }
+            *aa.native_busy.borrow_mut() = false;
+            aa.set_disabled("nativeRecvBtn", false);
+            let _ = aa.el("nativeStopBtn").set_attribute("hidden", "");
+            aa.set_text("nativeStatus", "Listening stopped");
+        });
+    });
+
+    // The shell announces an incoming transfer; reuse the receive sheet.
+    {
+        let a = app.clone();
+        tauri_listen("dropit://receive-offer", move |msg| {
+            if a.pending_offer.borrow().is_some() {
+                // One sheet at a time: decline while a prompt is open.
+                spawn_local(async {
+                    let _ = tauri_invoke("respond_receive", json!({ "accept": false })).await;
+                });
+                return;
+            }
+            let files: Vec<RecvFile> = msg
+                .get("files")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|f| RecvFile {
+                            name: f.get("name").and_then(|v| v.as_str()).unwrap_or("file").to_string(),
+                            size: f.get("size").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+                            parts: Vec::new(),
+                            got: 0,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            *a.pending_offer.borrow_mut() = Some(("native".to_string(), String::new()));
+            *a.native_offering.borrow_mut() = true;
+            show_receive_prompt(&a, "a nearby device", &files);
+        });
+    }
+    {
+        let a = app.clone();
+        tauri_listen("dropit://receive-progress", move |msg| {
+            let bytes = msg.get("bytes").and_then(|v| v.as_u64()).unwrap_or(0);
+            let total = msg.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
+            let frac = if total > 0 {
+                bytes as f64 / total as f64
+            } else {
+                0.0
+            };
+            set_progress(
+                &a,
+                Some(frac),
+                Some(&format!("Receiving, {}%", (frac * 100.0) as u32)),
+            );
+        });
+    }
+    {
+        let a = app.clone();
+        tauri_listen("dropit://receive-connected", move |_| {
+            a.set_text("nativeStatus", "Sender connected — answer the prompt…");
+        });
+    }
+    {
+        let a = app.clone();
+        tauri_listen("dropit://receive-done", move |msg| {
+            let ok = msg.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let cancelled = msg.get("cancelled").and_then(|v| v.as_bool()).unwrap_or(false);
+            let declined = msg.get("declined").and_then(|v| v.as_bool()).unwrap_or(false);
+            let message = msg
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let was_offering = *a.native_offering.borrow();
+            *a.native_offering.borrow_mut() = false;
+            if was_offering {
+                a.pending_offer.borrow_mut().take();
+                hide_receive_prompt(&a);
+            }
+            *a.native_busy.borrow_mut() = false;
+            a.set_disabled("nativeRecvBtn", false);
+            let _ = a.el("nativeStopBtn").set_attribute("hidden", "");
+            let label = if declined {
+                "Declined incoming files".to_string()
+            } else if cancelled {
+                "Transfer cancelled — progress saved; listen again and the sender can resume".to_string()
+            } else if ok {
+                message
+            } else {
+                format!("Failed: {message}")
+            };
+            set_progress(&a, None, Some(&label));
+            a.set_text("nativeStatus", &label);
+        });
+    }
+}
+
 #[wasm_bindgen(start)]
 pub fn start() {
     let window = window();
@@ -1224,9 +1463,11 @@ pub fn start() {
         cancel_requested: RefCell::new(false),
         drag_depth: RefCell::new(0),
         peer_els: RefCell::new(HashMap::new()),
+        native_busy: RefCell::new(false),
+        native_offering: RefCell::new(false),
     });
 
-    let saved_name = storage_get("pairdrop-name").unwrap_or_default();
+    let saved_name = storage_get("dropit-name").unwrap_or_default();
     *app.my_name.borrow_mut() = saved_name.clone();
     app.set_input_value("setupName", &saved_name);
 
@@ -1238,8 +1479,8 @@ pub fn start() {
             .map(|m| m.matches())
             .unwrap_or(false)
     };
-    let user_chose_theme = storage_get("pairdrop-theme").is_some();
-    let initial_theme = storage_get("pairdrop-theme").unwrap_or_else(|| {
+    let user_chose_theme = storage_get("dropit-theme").is_some();
+    let initial_theme = storage_get("dropit-theme").unwrap_or_else(|| {
         if system_dark(&app) { "dark".into() } else { "light".into() }
     });
     apply_theme(&app, &initial_theme, false);
@@ -1250,7 +1491,7 @@ pub fn start() {
         if let Ok(Some(mql)) = app.window.match_media("(prefers-color-scheme: dark)") {
             let a = app.clone();
             let cb = Closure::wrap(Box::new(move |_e: &Event| {
-                if storage_get("pairdrop-theme").is_none() {
+                if storage_get("dropit-theme").is_none() {
                     let dark = a
                         .window
                         .match_media("(prefers-color-scheme: dark)")
@@ -1278,7 +1519,7 @@ pub fn start() {
     });
     bind(&app, "setupName", "change", |a, _| {
         let v = a.input_value("setupName");
-        storage_set("pairdrop-name", &v);
+        storage_set("dropit-name", &v);
         *a.my_name.borrow_mut() = v;
         refresh_identity(a);
     });
@@ -1352,6 +1593,13 @@ pub fn start() {
     bind(&app, "cancelBtn", "click", |a, _| {
         if a.pending_offer.borrow().is_some() {
             respond_to_offer(a, false);
+            return;
+        }
+        if *a.native_busy.borrow() {
+            spawn_local(async {
+                let _ = tauri_invoke("cancel_receive", json!({})).await;
+            });
+            a.set_text("centerHint", "Cancelling…");
             return;
         }
         if !a.pending.borrow().is_empty() {
@@ -1436,6 +1684,9 @@ pub fn start() {
     });
 
     refresh_identity(&app);
+    if tauri_global().is_some() {
+        setup_native(&app);
+    }
     if let Some(room) = room_from_hash() {
         app.set_input_value("setupRoom", &room);
         connect(&app);
